@@ -11,11 +11,18 @@
   - Eigenaarschap: alleen wekkers die de app zelf aanmaakte worden bijgewerkt/verwijderd; handmatige wekkers blijven staan.
   - Uitzetten zet de wekkers op `Enabled=0` in plaats van ze te verwijderen; "Opruimen" gooit ze wel echt weg.
 - **Bug in de alarm-parser gevonden en gefixt** (raakte ook de bestaande wekkerlijst): `decodeXmlEntities` verving `&amp;` als eerste, waardoor dubbel-ge-escapete `ProgramMetaData` in één pass volledig werd uitgepakt en de aanhalingstekens daarin de attribuut-parsing braken. Gevolg: elk veld ná ProgramMetaData (Volume, PlayMode, IncludeLinkedZones) viel weg - wekkers toonden "vol 0" en de rauwe stream-URL in plaats van de zendernaam. `&amp;` gaat nu als laatste; parsing losgetrokken naar `parseAlarmList()` met 3 tests op een realistische Sonos-payload.
-- Testrunner toegevoegd (vitest, `npm test`): 31 tests.
+- **Speaker is de bron van waarheid**: staat er lokaal geen schema (nieuwe telefoon, app opnieuw geinstalleerd), dan bouwt de app het schema terug uit de wekkers op de speaker (`scheduleFromAlarms`): starttijd, zender, volume uit de wekker, stille blokken afgeleid uit de gaten ertussen. Zonder dat bleven de wekkers wel spelen maar was het schema onbewerkbaar.
+- Testrunner toegevoegd (vitest, `npm test`): 37 tests.
 - Browser-verificatie `scripts/verify-schedule.mjs`: speelt het hele pad na in Chromium tegen een nep-Sonos (ListAlarms/CreateAlarm/UpdateAlarm/DestroyAlarm) en controleert de verstuurde SOAP-velden; screenshots in `builds/verify-schedule/`.
 
+### Getest op een echte Sonos (Kantoor, 192.168.2.16) via de Android-testtelefoon
+- Aanmaken landt echt op de speaker: `Recurrence=DAILY`, `Enabled=1`, titel `Schema · <zender>`.
+- Geen duur-limiet waar het schema tegenaan loopt: 15:00:00, 12:00:00 en 08:00:00 werden ongewijzigd bewaard.
+- Bevestigd dat een echte Sonos `ProgramMetaData` dubbel ge-escaped teruggeeft, precies waar de parser-fix over gaat.
+
 ### Todo
-- Testen op een echte Sonos: aantal wekkers dat een systeem accepteert, en hoe de overgang tussen twee blokken klinkt.
+- Openstaand: bij een testronde via adb-taps stonden er na opslaan drie blokken in plaats van twee (stil blok verschoven naar de huidige tijd, extra blok erbij). Vermoedelijk veroorzaakt door blinde taps die de Android-tijdkiezer openden en bevestigden; met de hand nog een keer naspelen om dat uit te sluiten.
+- Hoe de overgang tussen twee blokken klinkt op de speaker.
 
 ## 2026-07-06
 

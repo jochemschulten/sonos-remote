@@ -6,10 +6,14 @@
  */
 
 import {
+  isScheduleTitle,
   planSync,
   scheduleTitle,
+  stripScheduleTitle,
   type AlarmLinks,
-  type CompiledAlarm
+  type CompiledAlarm,
+  type Schedule,
+  type ScheduleBlock
 } from './schedule';
 import {
   createAlarm,
@@ -118,4 +122,50 @@ export function sonosAlarmApi(ip: string, roomUUID: string): AlarmApi {
       if (existing) await setAlarmEnabled(ip, existing, enabled);
     }
   };
+}
+
+/**
+ * Bouwt het schema terug uit de wekkers op de speaker. Nodig omdat de blokken
+ * (en vooral de stille blokken, die geen wekker hebben) alleen op de telefoon
+ * staan: na een herinstallatie of op een tweede telefoon is de speaker de enige
+ * bron. Gaten tussen twee wekkers worden weer stille blokken.
+ */
+export function scheduleFromAlarms(alarms: Alarm[]): Schedule & { links: AlarmLinks } {
+  const titleOf = (a: Alarm) => a.programMetaData.match(/<dc:title>([^<]*)<\/dc:title>/)?.[1] ?? '';
+
+  const mine = alarms
+    .filter((a) => isScheduleTitle(titleOf(a)))
+    .sort((a, b) => a.startTime.localeCompare(b.startTime));
+
+  if (mine.length === 0) return { enabled: false, blocks: [], links: {} };
+
+  const toMin = (hhmmss: string) => {
+    const [h, m] = hhmmss.split(':').map((n) => parseInt(n, 10));
+    return h * 60 + m;
+  };
+  const toHHMM = (mins: number) => {
+    const m = ((mins % 1440) + 1440) % 1440;
+    return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  };
+
+  const blocks: ScheduleBlock[] = [];
+  const links: AlarmLinks = {};
+
+  mine.forEach((a, i) => {
+    const id = `a${a.id}`;
+    blocks.push({
+      id,
+      start: a.startTime.slice(0, 5),
+      stationUrl: a.programURI,
+      stationName: stripScheduleTitle(titleOf(a)),
+      volume: a.volume
+    });
+    links[id] = a.id;
+
+    const end = toMin(a.startTime) + toMin(a.duration);
+    const nextStart = i + 1 < mine.length ? toMin(mine[i + 1].startTime) : toMin(mine[0].startTime) + 1440;
+    if (end < nextStart) blocks.push({ id: `${id}-stil`, start: toHHMM(end), stationUrl: null, stationName: '', volume: 0 });
+  });
+
+  return { enabled: mine.some((a) => a.enabled), blocks, links };
 }

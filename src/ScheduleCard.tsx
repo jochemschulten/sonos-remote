@@ -8,10 +8,12 @@ import {
   currentBlock,
   humanDuration,
   sortBlocks,
+  streamKey,
   type AlarmLinks,
   type ScheduleBlock
 } from './schedule';
-import { applyPlan, disableSchedule, removeSchedule, sonosAlarmApi } from './scheduleSync';
+import { applyPlan, disableSchedule, removeSchedule, scheduleFromAlarms, sonosAlarmApi } from './scheduleSync';
+import { listAlarms } from './sonos';
 
 type Props = {
   ip: string;
@@ -103,11 +105,30 @@ export default function ScheduleCard({ ip, uuid, room, stations, onToast, onAlar
       setEnabled(!!parsed.enabled);
       setLinks(l.value ? JSON.parse(l.value) : {});
       setEditing(false);
+
+      // Niets lokaal (nieuwe telefoon, app opnieuw geinstalleerd)? Dan is de
+      // speaker de bron: schema terugbouwen uit de wekkers die erop staan.
+      if ((parsed.blocks ?? []).length === 0) {
+        try {
+          const found = scheduleFromAlarms(await listAlarms(ip));
+          if (cancelled || found.blocks.length === 0) return;
+          setBlocks(found.blocks);
+          setEnabled(found.enabled);
+          setLinks(found.links);
+          await Preferences.set({
+            key: scheduleKey(uuid),
+            value: JSON.stringify({ enabled: found.enabled, blocks: found.blocks })
+          });
+          await Preferences.set({ key: linksKey(uuid), value: JSON.stringify(found.links) });
+        } catch {
+          // speaker even niet bereikbaar: schema blijft leeg, geen melding nodig
+        }
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [uuid]);
+  }, [uuid, ip]);
 
   // "Nu speelt" bijhouden zonder de hele tab te verversen.
   useEffect(() => {
@@ -120,6 +141,8 @@ export default function ScheduleCard({ ip, uuid, room, stations, onToast, onAlar
   const active = useMemo(() => currentBlock(blocks, tick), [blocks, tick]);
   const activeAlarm = alarms.find((a) => a.blockId === active?.id);
   const segments = useMemo(() => stripSegments(blocks), [blocks]);
+
+  const matchStation = (url: string) => stations.find((st) => streamKey(st.url) === streamKey(url));
 
   const durationOf = (blockId: string) => alarms.find((a) => a.blockId === blockId)?.duration;
 
@@ -328,7 +351,7 @@ export default function ScheduleCard({ ip, uuid, room, stations, onToast, onAlar
                   />
                   <div className="sr-select-box" style={{ flex: 1 }}>
                     <IonSelect
-                      value={b.stationUrl ?? SILENT}
+                      value={b.stationUrl === null ? SILENT : (matchStation(b.stationUrl)?.url ?? b.stationUrl)}
                       interface="action-sheet"
                       onIonChange={(e) => {
                         const v = e.detail.value as string;

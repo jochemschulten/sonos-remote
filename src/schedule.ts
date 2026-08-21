@@ -154,3 +154,18 @@ export function scheduleTitle(stationName: string): string {
 export function isScheduleTitle(title: string): boolean {
   return title.startsWith(TITLE_PREFIX);
 }
+
+const TITLE_PREFIX_LEN = 'Schema · '.length;
+
+/** Zendernaam zonder de schema-prefix. */
+export function stripScheduleTitle(title: string): string {
+  return isScheduleTitle(title) ? title.slice(TITLE_PREFIX_LEN) : title;
+}
+
+/**
+ * Stream-URL's vergelijken zonder protocol: de Sonos bewaart een URL zonder
+ * http(s)://, dus die van ons matcht anders nooit met de zenderlijst.
+ */
+export function streamKey(url: string): string {
+  return url.replace(/^x-rincon-mp3radio:\/\//, '').replace(/^https?:\/\//, '');
+}

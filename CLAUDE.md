@@ -32,6 +32,10 @@ via `src/scheduleSync.ts`. Regels:
   losse wekkerlijst gefilterd. Alleen wekkers waarvan de app het id kent
   (`scheduleLinks:<uuid>` in Preferences) worden bijgewerkt of verwijderd.
 - Schema uitzetten = wekkers op `Enabled=0`; "Opruimen" verwijdert ze echt.
+- **De speaker is de bron van waarheid.** De blokken staan lokaal in Preferences, maar staat daar
+  niets, dan bouwt `scheduleFromAlarms()` het schema terug uit de wekkers op de speaker: stille
+  blokken volgen uit de gaten tussen twee wekkers. Zo overleeft een schema een herinstallatie of
+  een tweede telefoon.
 
 **Let op bij het lezen van alarms:** de Sonos levert de alarmlijst één keer ge-escaped op
 met `ProgramMetaData` daarin nóg een keer ge-escaped. `decodeXmlEntities` moet `&amp;`

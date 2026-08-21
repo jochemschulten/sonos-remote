@@ -183,5 +183,25 @@ const disabled = sent.filter((s) => s.action === 'UpdateAlarm' && s.enabled === 
 check('uitzetten zet wekkers op enabled=0', disabled.length === 2);
 check('uitzetten verwijdert geen wekkers', alarms.length === 2);
 
+// --- Herinstallatie nabootsen: lokaal schema weg, speaker houdt de wekkers ---
+await page.evaluate(() => {
+  for (const k of Object.keys(localStorage)) {
+    if (k.includes('schedule')) localStorage.removeItem(k);
+  }
+});
+await page.reload({ waitUntil: 'networkidle' });
+await page.waitForTimeout(1500);
+await page.getByText('Wekker', { exact: true }).first().click();
+await page.waitForTimeout(1200);
+await shot('06-teruggebouwd');
+
+const rows = await page.locator('.sr-sched-row').count();
+check('schema komt terug van de speaker na een lege installatie', rows >= 2);
+check('teruggebouwd schema toont de zendernaam, niet de rauwe stream-URL',
+  (await page.locator('.sr-sched-name').first().innerText()).trim() === 'NPO Radio 1');
+check('teruggebouwd schema staat uit, want de wekkers stonden uit',
+  (await page.getByText('Schema staat uit. De wekkers blijven bewaard.').count()) === 1);
+check('er komen geen wekkers bij door het terugbouwen', alarms.length === 2);
+
 await browser.close();
 console.log('\nSOAP-verkeer:', JSON.stringify(sent, null, 1));
