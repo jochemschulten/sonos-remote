@@ -1,8 +1,9 @@
-Eerste versie van SonoRadio.
+Duizenden radiozenders nu beschikbaar.
 
-- 144 radiozenders, geordend per land
-- Landen-kiezer met favorieten en recent gespeeld
-- Globaal zoeken door alle zenders
-- Wekker via je Sonos
-- Eigen zender toevoegen
+- Duizenden zenders via genres, landen en zoeken
+- Alfabetisch gesorteerd en doorzoekbaar
+- Favorieten en Recent afgespeeld
+- Wekker met je favoriete zender
+- Speakers groeperen voor gesynchroniseerd afspelen
+- Eigen zender/stream-URL toevoegen
 - Geen account, geen cloud, geen reclame

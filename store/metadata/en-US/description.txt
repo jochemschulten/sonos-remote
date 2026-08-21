@@ -6,22 +6,24 @@ SonoRadio talks directly to the Sonos speakers on your own network. Nothing trav
 
 WHAT YOU GET
 
-- 144 radio stations, neatly grouped by country: the Netherlands, Belgium, the UK, Germany and an international selection.
-- A country picker that stays tidy, even as more countries are added later. Your favourites and what you just played sit right at the top.
-- Search that runs across every station at once, with the flag shown so you never confuse Dutch Qmusic with the Belgian one.
+- Thousands of radio stations from an open community database, live and constantly updated.
+- Browse by GENRE (pop, rock, jazz, dance, classical, news, sports and more), by COUNTRY (Netherlands, Belgium, Germany, Switzerland, France, USA, Canada, Australia, New Zealand and many more), or "Worldwide Popular".
+- Alphabetically sorted stations you can SEARCH FAST. Keep your country or genre filter active while searching, so look for "sky" in the Netherlands and find only stations there.
+- Favourites and "Recently Played" for quick recognition, including internet stations.
 - An alarm that wakes your Sonos with the station you choose, at the time you set.
+- Multiple speakers? Group them and listen in sync across your home.
 - Missing a station? Paste a stream URL and it's there.
 
 WHO IT'S FOR
 
-For anyone with one or more Sonos speakers who simply wants to listen to radio, without a music-service account, without a voice assistant, without a profile being built about you.
+For anyone with one or more Sonos speakers who simply wants to listen to ad-free radio, without a music-service account, without a voice assistant, without a profile being built about you.
 
 HOW IT WORKS
 
-SonoRadio finds your Sonos speakers on your wifi by itself. Pick the room, pick the station, set the volume. Got several speakers? Switch between them at the top.
+SonoRadio finds your Sonos speakers on your wifi by itself. Pick the room, browse genres or countries, search for a station, and set the volume. Got multiple speakers? Switch between them at the top and group them for synchronized listening.
 
 PRIVACY
 
-SonoRadio collects nothing, sends nothing, and has no account. All settings stay on your device. The app works within your own network.
+SonoRadio collects nothing, sends nothing, and has no account. All settings stay on your device. The app works within your own network - stations play directly through your Sonos.
 
 SonoRadio is an independent app and is not affiliated with or endorsed by Sonos, Inc.

@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-07-06
+
+### Completed
+- Netwerk-afhankelijke discovery + opruimen van spook-speakers: bij netwerkwissel (én bij uitgezette/verhuisde speakers) bleef de app oude speakers tonen. Opgeslagen speakers werden alleen ge-merged, nooit ge-pruned; auto-scan draaide alleen bij een lege lijst.
+  - `Home.tsx`: auto-scan draait nu bij elke start (niet alleen bij een lege lijst) → altijd een verse refresh.
+  - `Home.tsx`: "huidig netwerk" wordt bepaald op **reachability**, niet op subnet-prefix. Na de scan wordt elke gecachte speaker met een directe probe (`checkSpeaker`) geverifieerd; de getoonde lijst = verse scan-vondsten ∪ nog-bereikbare cache. Alles wat niet antwoordt (ander netwerk, uit, verhuisd DHCP-IP) valt weg. Reden voor reachability i.p.v. subnet: twee verschillende netwerken kunnen dezelfde range hebben (thuis én kantoor 192.168.1.x), dus een prefix-match laat spook-speakers staan. Reachability werkt bovendien permissie-vrij op zowel web als native (geen SSID/BSSID-locatiepermissie nodig).
+  - Gevolg: "Groep bewerken" toont alleen speakers die je hier echt kunt aansturen/groeperen.
+  - Snel opschonen bij openen: de reachability-check staat nu VÓÓR de trage volledige subnet-scan (die op native tot ~1 min duurt). Stap 1 verifieert de cache parallel (~1,5s) en gooit onbereikbare speakers meteen weg; stap 2 is de volle scan voor nieuwe speakers. Anders bleef je bij het openen seconden naar de spook-speakers kijken tot de scan klaar was.
+- UX groeperen: de volle-breedte tekstlink "⛓ Groep bewerken" onder de kamer-balk vervangen door een ronde icoon-knop (`git-network`) rechts in de balk. Alleen zichtbaar bij 2+ speakers; licht amber op zodra er al een groep gevormd is. (`Home.tsx` + `theme.css` `.sr-roombar`/`.sr-groupbtn`.)
+- Beide wijzigingen meegenomen in de native Android debug-build → `builds/SonosRadio-debug.apk` (`cap sync android` + `gradlew assembleDebug`). Nog niet op een toestel geïnstalleerd (geen adb-device verbonden).
+
+## 2026-07-03
+
+### Completed
+- Spook-speaker + 502-afspeelfout opgelost. Oorzaak: twee fysieke "Kantoor"-speakers (Sonos One @ .19 + One SL, gisteren @ .32) wisselen via DHCP van IP; de app dedupte op IP en ruimde dode entries nooit op, dus .32 bleef als spook hangen. Afspelen daarnaartoe → proxy connection-refused → 502.
+  - `Home.tsx`: `mergeSpeakers()` dedupt nu op stabiele Sonos-uuid (`speakerKey`, fallback IP) en laat een oude entry vallen zodra een ander toestel dat IP overneemt (DHCP-churn).
+  - `handlePlay()`: bij onbereikbaar (502/time-out/netwerkfout) wordt de speaker herverifieerd via `checkSpeaker()` en, als hij echt weg is, uit de lijst verwijderd met duidelijke melding i.p.v. rauwe proxy-error.
+  - Verwijder-knop (trash) per speaker toegevoegd in de beheerlijst.
+
+## 2026-07-02
+
+### Completed
+- Multi-Sonos / speaker-groepen in de interface (echte zone-groepen, sync afspelen). Getest met live 2-speaker setup (Kantoor 192.168.2.32 + Sonos Roam 192.168.2.38).
+  - `sonos.ts`: `getZoneGroupState()` (parseert `ZoneGroupTopology` → `ZoneGroup[]`, skipt Invisible-satellieten, elke losse speaker = groep van één), `joinGroup()` (`SetAVTransportURI` → `x-rincon:<coordinator-uuid>`), `leaveGroup()` (`BecomeCoordinatorOfStandaloneGroup`), `getGroupVolume()`/`setGroupVolume()` (`GroupRenderingControl`). Parser gevalideerd tegen live topology (standalone én gegroepeerd).
+  - `Home.tsx`: kamer-balk toont nu groepen ("Kantoor +1" = coordinator + aantal), 5s topology-poll, `selectedIp` wordt altijd doorverwezen naar de coordinator zodat afspelen/volume/nu-speelt op de hele groep werken. Volume = groepsvolume met "groep · N"-badge. "⛓ Groep bewerken"-link (alleen bij 2+ speakers) opent checkbox-sheet (IonModal) om speakers bij de gefocuste coordinator te voegen/verwijderen. Nu-speelt eyebrow toont groep-label.
+  - `theme.css`: `.sr-count`, `.sr-editlink`, `.sr-groupbadge`, `.sr-group-sheet`/`.sr-spk`/`.sr-chk`/`.sr-coord` toegevoegd.
+  - Nog te doen: chip-context-menu ("van speaker uit" snelle join), en installeren/launchen op device (wachtte op nieuwe wireless-adb-poort).
+
+### Todo
+- APK met groepen op de Galaxy S22 installeren + groeperen live testen (audio-sync).
+
 ## 2026-06-22
 
 ### Completed

@@ -182,6 +182,87 @@ export async function getNowPlaying(ip: string): Promise<NowPlaying> {
   return { state, title, artist, album, streamContent, stationName, uri };
 }
 
+// ---------- Zone groups (multi-Sonos) ----------
+
+const ZGT_PATH = '/ZoneGroupTopology/Control';
+const ZGT_NS = 'urn:schemas-upnp-org:service:ZoneGroupTopology:1';
+const GRC_PATH = '/MediaRenderer/GroupRenderingControl/Control';
+const GRC_NS = 'urn:schemas-upnp-org:service:GroupRenderingControl:1';
+
+export type ZoneMember = { uuid: string; ip: string; room: string };
+export type ZoneGroup = {
+  coordinatorUuid: string;
+  coordinatorIp: string;
+  room: string; // naam van de coordinator-kamer
+  members: ZoneMember[];
+};
+
+// Vraag de volledige zone-topologie op bij één (willekeurige) speaker — die kent
+// het hele systeem. Zo weten we welke speakers gegroepeerd zijn, wie coordinator
+// is, en welke los staan (elke losse speaker is een groep van één).
+export async function getZoneGroupState(ip: string): Promise<ZoneGroup[]> {
+  const xml = await soap(ip, ZGT_PATH, ZGT_NS, 'GetZoneGroupState', '');
+  const stateEnc = xml.match(/<ZoneGroupState>([\s\S]*?)<\/ZoneGroupState>/)?.[1] ?? '';
+  const state = decodeXmlEntities(decodeXmlEntities(stateEnc));
+
+  const groups: ZoneGroup[] = [];
+  const groupRe = /<ZoneGroup\b[^>]*\bCoordinator="([^"]+)"[^>]*>([\s\S]*?)<\/ZoneGroup>/g;
+  let gm: RegExpExecArray | null;
+  while ((gm = groupRe.exec(state)) !== null) {
+    const coordinatorUuid = gm[1];
+    const members: ZoneMember[] = [];
+    const memRe = /<ZoneGroupMember\s+([^>]*?)\/?>/g;
+    let mm: RegExpExecArray | null;
+    while ((mm = memRe.exec(gm[2])) !== null) {
+      const a = parseAlarmAttrs(mm[1]); // hergebruikt de attribuut-parser
+      if (a.Invisible === '1') continue; // satellieten / bonded — niet als eigen kamer tonen
+      const uuid = a.UUID ?? '';
+      const room = a.ZoneName ?? '';
+      const memberIp = a.Location?.match(/https?:\/\/([^:/]+)/)?.[1] ?? '';
+      if (uuid) members.push({ uuid, ip: memberIp, room });
+    }
+    if (members.length === 0) continue;
+    const coord = members.find((m) => m.uuid === coordinatorUuid);
+    groups.push({
+      coordinatorUuid,
+      coordinatorIp: coord?.ip ?? members[0].ip,
+      room: coord?.room ?? members[0].room,
+      members
+    });
+  }
+  return groups;
+}
+
+// Voeg member-speaker toe aan de groep van de coordinator: die speaker wordt
+// follower en speelt vanaf dat moment mee wat de coordinator speelt.
+export async function joinGroup(memberIp: string, coordinatorUuid: string): Promise<void> {
+  await soap(
+    memberIp,
+    AV_PATH,
+    AV_NS,
+    'SetAVTransportURI',
+    `<InstanceID>0</InstanceID><CurrentURI>x-rincon:${coordinatorUuid}</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>`
+  );
+}
+
+// Haal de speaker uit z'n groep: wordt weer een zelfstandige (standalone) speaker.
+export async function leaveGroup(memberIp: string): Promise<void> {
+  await soap(memberIp, AV_PATH, AV_NS, 'BecomeCoordinatorOfStandaloneGroup', `<InstanceID>0</InstanceID>`);
+}
+
+// Groepsvolume schaalt alle speakers in de groep tegelijk (relatief). Werkt ook
+// op een losse speaker (groep van één) en gedraagt zich dan als gewoon volume.
+export async function getGroupVolume(coordIp: string): Promise<number> {
+  const xml = await soap(coordIp, GRC_PATH, GRC_NS, 'GetGroupVolume', `<InstanceID>0</InstanceID>`);
+  const m = xml.match(/<CurrentVolume>(\d+)<\/CurrentVolume>/);
+  return m ? parseInt(m[1], 10) : 0;
+}
+
+export async function setGroupVolume(coordIp: string, volume: number): Promise<void> {
+  const v = Math.max(0, Math.min(100, Math.round(volume)));
+  await soap(coordIp, GRC_PATH, GRC_NS, 'SetGroupVolume', `<InstanceID>0</InstanceID><DesiredVolume>${v}</DesiredVolume>`);
+}
+
 // ---------- Alarms ----------
 
 const ALARM_PATH = '/AlarmClock/Control';

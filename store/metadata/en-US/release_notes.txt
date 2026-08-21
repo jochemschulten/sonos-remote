@@ -1,8 +1,9 @@
-First release of SonoRadio.
+Thousands of radio stations now available.
 
-- 144 radio stations, grouped by country
-- Country picker with favourites and recently played
-- Global search across every station
-- Alarm clock through your Sonos
-- Add your own station
+- Thousands of stations via genres, countries, and search
+- Alphabetically sorted and searchable
+- Favourites and Recently Played for quick access
+- Alarm clock with your favourite station
+- Group speakers for synchronized listening
+- Add your own station or stream URL
 - No account, no cloud, no ads

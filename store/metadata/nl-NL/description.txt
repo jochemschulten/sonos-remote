@@ -6,22 +6,24 @@ SonoRadio praat rechtstreeks met de Sonos-speakers in je eigen netwerk. Er gaat 
 
 WAT JE KRIJGT
 
-- 144 radiozenders, netjes geordend per land: Nederland, België, UK, Duitsland en een internationale selectie.
-- Een landen-kiezer die overzichtelijk blijft, ook als er straks meer landen bijkomen. Bovenaan je favorieten en wat je net nog luisterde.
-- Zoeken dat door álle zenders tegelijk gaat, met de vlag erbij zodat je Qmusic uit Nederland en België niet door elkaar haalt.
+- Duizenden radiozenders uit een open community-database, live en voortdurend bijgewerkt.
+- Bladeren op GENRE (pop, rock, jazz, dance, klassiek, nieuws, sport en meer), op LANDEN (Nederland, België, Duitsland, Zwitserland, Frankrijk, USA, Canada, Australië, Nieuw-Zeeland en nog veel meer) of "Wereldwijd populair".
+- Alfabetisch gesorteerde zenders die je SNEL KUNT ZOEKEN. Zoekveld houdt je land/genre-filter actief, dus zoek "sky" in Nederland en vind alleen zenders daar.
+- Favorieten en "Recent afgespeeld" voor snelle herkenning, ook van internetzenders.
 - Een wekker die je Sonos laat aanslaan met de zender die jij kiest, op de tijd die jij instelt.
+- Meerdere speakers tegelijk? Groepeer ze en luister gesynchroniseerd.
 - Mis je een zender? Plak een stream-URL en hij staat erbij.
 
 VOOR WIE
 
-Voor iedereen met een of meer Sonos-speakers die gewoon radio wil luisteren, zonder een muziekdienst-account, zonder spraakassistent, zonder dat er een profiel van je wordt opgebouwd.
+Voor iedereen met een of meer Sonos-speakers die gewoon reclamevrije radio wil luisteren, zonder een muziekdienst-account, zonder spraakassistent, zonder dat er een profiel van je wordt opgebouwd.
 
 ZO WERKT HET
 
-SonoRadio vindt je Sonos-speakers zelf op je wifi. Kies de kamer, kies de zender, regel het volume. Heb je meerdere speakers, dan schakel je er bovenin tussen.
+SonoRadio vindt je Sonos-speakers zelf op je wifi. Kies de kamer, bladder door genres of landen, zoek een zender, en regel het volume. Heb je meerdere speakers, dan schakel je er bovenin tussen en groepeer je ze.
 
 PRIVACY
 
-SonoRadio verzamelt niets, stuurt niets door en heeft geen account. Alle instellingen blijven op je toestel. De app werkt binnen je eigen netwerk.
+SonoRadio verzamelt niets, stuurt niets door en heeft geen account. Alle instellingen blijven op je toestel. De app werkt binnen je eigen netwerk - zenders worden rechtstreeks via je Sonos afgespeeld.
 
 SonoRadio is een onafhankelijke app en niet verbonden aan of goedgekeurd door Sonos, Inc.

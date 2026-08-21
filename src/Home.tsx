@@ -15,6 +15,8 @@ import {
   IonSelectOption,
   IonNote,
   IonSpinner,
+  IonInfiniteScroll,
+  IonInfiniteScrollContent,
   IonToast,
   IonButtons,
   IonSearchbar,
@@ -22,7 +24,8 @@ import {
   IonRadioGroup,
   IonRadio,
   IonTabBar,
-  IonTabButton
+  IonTabButton,
+  IonModal
 } from '@ionic/react';
 import {
   play,
@@ -37,23 +40,38 @@ import {
   radio as radioIcon,
   playCircle,
   volumeHigh,
-  chevronBack
+  chevronBack,
+  gitNetworkOutline
 } from 'ionicons/icons';
 import { Preferences } from '@capacitor/preferences';
 
 import { STATIONS, Station, COUNTRIES, countryOf, CountryCode } from './stations';
 import {
+  RbStation,
+  Playable,
+  Page,
+  GENRES,
+  DISCOVER_COUNTRIES,
+  searchPage,
+  topStations,
+  toPlayable,
+} from './radioBrowser';
+import {
   Speaker,
   NowPlaying,
   Alarm,
   Recurrence,
+  ZoneGroup,
   discover,
   checkSpeaker,
   playRadio,
   stop as sonosStop,
-  setVolume as sonosSetVolume,
-  getVolume as sonosGetVolume,
   getNowPlaying,
+  getZoneGroupState,
+  joinGroup,
+  leaveGroup,
+  getGroupVolume,
+  setGroupVolume,
   listAlarms,
   createAlarm,
   updateAlarm,
@@ -69,17 +87,35 @@ const PREF_CUSTOM = 'customStations';
 const PREF_FAVORITES = 'favoriteUrls';
 const PREF_VIEW = 'browseView';
 const PREF_RECENT = 'recentUrls';
+const PREF_KNOWN = 'knownStations';
+const PREF_RBCACHE = 'rbCache';
+const RBCACHE_MAX_KEYS = 16; // hoeveel views (genre/land/top/zoek) we bewaren
 const RECENT_MAX = 5;
+
+// Een afspeelbare rij: curated Station (met land) óf een radio-browser-zender
+// (met favicon, zonder vast land). Gedeeld door de rij-render, favorieten en recent.
+type RowStation = Playable & { country?: CountryCode };
 
 // Welke "map" toont de Zenders-tab. 'picker' = landenlijst, anders een
 // landcode of de virtuele groepen 'fav' / 'recent'.
-type BrowseView = 'picker' | 'fav' | 'recent' | CountryCode;
+type BrowseView =
+  | 'picker'
+  | 'fav'
+  | 'recent'
+  | 'genres'
+  | 'countries'
+  | 'top'
+  | CountryCode
+  | `g:${string}` // radio-browser genre (tag)
+  | `c:${string}`; // radio-browser land (countrycode)
 
 type CustomStation = Station;
 
 export default function Home() {
   const [speakers, setSpeakers] = useState<Speaker[]>([]);
   const [selectedIp, setSelectedIp] = useState<string>('');
+  const [groups, setGroups] = useState<ZoneGroup[]>([]);
+  const [groupEditOpen, setGroupEditOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
   const [manualIp, setManualIp] = useState('');
@@ -99,9 +135,20 @@ export default function Home() {
   const [showAddStation, setShowAddStation] = useState(false);
   const [view, setView] = useState<BrowseView>('picker');
   const [recent, setRecent] = useState<string[]>([]);
+  // Radio-browser (live catalogus)
+  const [knownStations, setKnownStations] = useState<Record<string, Playable>>({});
+  const [rbResults, setRbResults] = useState<RbStation[]>([]);
+  const [rbMore, setRbMore] = useState(false);
+  const [rbLoading, setRbLoading] = useState(false);
+  const [rbLoadingMore, setRbLoadingMore] = useState(false);
+  const [rbError, setRbError] = useState('');
+  // Persistente cache per view/zoekopdracht (opgeslagen in Preferences): terug-navigeren
+  // en herstart tonen instant het laatst-geladen resultaat; op de achtergrond wordt
+  // ververst (stale-while-revalidate). `offset` = server-offset voor 'meer laden'.
+  const rbCache = useRef<Record<string, { stations: RbStation[]; offset: number; more: boolean }>>({});
   const [speakerPopoverOpen, setSpeakerPopoverOpen] = useState(false);
   const [tab, setTab] = useState<'now' | 'browse' | 'alarms'>('now');
-  const [lastStation, setLastStation] = useState<Station | null>(null);
+  const [lastStation, setLastStation] = useState<RowStation | null>(null);
 
   // Alarms
   const [alarms, setAlarms] = useState<Alarm[]>([]);
@@ -117,29 +164,51 @@ export default function Home() {
   useEffect(() => {
     (async () => {
       const sp = await Preferences.get({ key: PREF_SPEAKERS });
-      if (sp.value) setSpeakers(JSON.parse(sp.value));
+      // Toon de cache meteen (snel gevoel); de auto-scan verifieert direct daarna
+      // welke speakers écht bereikbaar zijn en ruimt de rest op (zie handleScan).
+      const loaded: Speaker[] = sp.value ? JSON.parse(sp.value) : [];
+      setSpeakers(loaded);
+
       const sel = await Preferences.get({ key: PREF_SELECTED });
-      if (sel.value) setSelectedIp(sel.value);
+      if (sel.value && loaded.some((s) => s.ip === sel.value)) setSelectedIp(sel.value);
       const cs = await Preferences.get({ key: PREF_CUSTOM });
       if (cs.value) setCustomStations(JSON.parse(cs.value));
       const fav = await Preferences.get({ key: PREF_FAVORITES });
       if (fav.value) setFavorites(JSON.parse(fav.value));
       const rc = await Preferences.get({ key: PREF_RECENT });
       if (rc.value) setRecent(JSON.parse(rc.value));
+      const kn = await Preferences.get({ key: PREF_KNOWN });
+      if (kn.value) setKnownStations(JSON.parse(kn.value));
+      const rbc = await Preferences.get({ key: PREF_RBCACHE });
+      if (rbc.value) {
+        try {
+          const parsed = JSON.parse(rbc.value);
+          // Alleen entries in het huidige formaat ({stations,offset,more}) behouden.
+          const clean: Record<string, { stations: RbStation[]; offset: number; more: boolean }> = {};
+          for (const [k, v] of Object.entries(parsed)) {
+            if (v && Array.isArray((v as { stations?: unknown }).stations)) {
+              clean[k] = v as { stations: RbStation[]; offset: number; more: boolean };
+            }
+          }
+          rbCache.current = clean;
+        } catch {
+          /* corrupte cache negeren */
+        }
+      }
       const vw = await Preferences.get({ key: PREF_VIEW });
       if (vw.value) setView(vw.value as BrowseView);
       setHydrated(true);
     })();
   }, []);
 
-  // Auto-scan on first load if no speakers known yet
+  // Forceer bij elke start een verse discovery. Zo weerspiegelt de lijst altijd
+  // het huidige netwerk: speakers van een andere locatie worden door de scan
+  // opgeruimd (zie pruning in handleScan), ook als er nog opgeslagen speakers zijn.
   useEffect(() => {
     if (!hydrated || autoScanned.current) return;
-    if (speakers.length === 0) {
-      autoScanned.current = true;
-      handleScan();
-    }
-  }, [hydrated, speakers.length]);
+    autoScanned.current = true;
+    handleScan();
+  }, [hydrated]);
 
   // Persist speakers — pas na hydratie, anders overschrijft de initiële lege
   // state de opgeslagen lijst vóór de load-effect 'm gelezen heeft.
@@ -164,14 +233,203 @@ export default function Home() {
   }, [recent, hydrated]);
 
   useEffect(() => {
+    if (hydrated) Preferences.set({ key: PREF_KNOWN, value: JSON.stringify(knownStations) });
+  }, [knownStations, hydrated]);
+
+  const RB_PAGE = 50; // pagina-grootte voor infinite scroll
+
+  // Schrijf een view-resultaat naar de persistente cache (LRU: houd de laatste N views).
+  function persistRbCache(key: string, entry: { stations: RbStation[]; offset: number; more: boolean }) {
+    const cur = rbCache.current;
+    if (cur[key]) delete cur[key];
+    cur[key] = entry;
+    const keys = Object.keys(cur);
+    if (keys.length > RBCACHE_MAX_KEYS) {
+      for (const k of keys.slice(0, keys.length - RBCACHE_MAX_KEYS)) delete cur[k];
+    }
+    Preferences.set({ key: PREF_RBCACHE, value: JSON.stringify(cur) }).catch(() => {});
+  }
+
+  // Bepaal voor de huidige view/zoekopdracht: cache-key, hoe je een pagina laadt, of
+  // paginering zin heeft, en of het resultaat te cachen is (zoekopdrachten niet). In een
+  // genre/land-view filtert de zoekbalk BINNEN dat genre/land; anders globaal.
+  const rbContext = (): {
+    key: string;
+    load: ((offset: number) => Promise<Page>) | null;
+    paged: boolean;
+    cacheable: boolean;
+  } => {
+    const q = search.trim();
+    const name = q.length >= 1 ? q : undefined;
+    const v = view as string;
+    if (v.startsWith('g:')) {
+      const tag = v.slice(2);
+      return {
+        key: name ? `g:${tag}|${name.toLowerCase()}` : `g:${tag}`,
+        load: (o) => searchPage({ tag, name, limit: RB_PAGE, offset: o }),
+        paged: true,
+        cacheable: !name,
+      };
+    }
+    if (v.startsWith('c:')) {
+      const cc = v.slice(2);
+      return {
+        key: name ? `c:${cc}|${name.toLowerCase()}` : `c:${cc}`,
+        load: (o) => searchPage({ countrycode: cc, name, limit: RB_PAGE, offset: o }),
+        paged: true,
+        cacheable: !name,
+      };
+    }
+    // Globale naam-zoek (buiten een genre/land).
+    if (q.length >= 2)
+      return {
+        key: `s:${q.toLowerCase()}`,
+        load: (o) => searchPage({ name: q, limit: RB_PAGE, offset: o }),
+        paged: true,
+        cacheable: false,
+      };
+    if (v === 'top')
+      return {
+        key: 'top',
+        load: () => topStations(60).then((s) => ({ stations: s, more: false })),
+        paged: false,
+        cacheable: true,
+      };
+    return { key: '', load: null, paged: false, cacheable: false };
+  };
+
+  // Warm de 'Wereldwijd populair'-lijst op de achtergrond op, zodat Ontdek de eerste
+  // keer al instant is (daarna sowieso via de persistente cache).
+  useEffect(() => {
+    if (!hydrated || rbCache.current['top']) return;
+    topStations(60)
+      .then((s) => persistRbCache('top', { stations: s, offset: 0, more: false }))
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated]);
+
+  // Laad de eerste pagina voor de huidige zoekopdracht / genre / land / top.
+  useEffect(() => {
+    const q = search.trim();
+    const { key, load, cacheable } = rbContext();
+    if (!load) {
+      setRbResults([]);
+      setRbMore(false);
+      setRbError('');
+      setRbLoading(false);
+      return;
+    }
+    let cancelled = false;
+    const cached = cacheable ? rbCache.current[key] : undefined;
+    // Toon meteen de cache (instant); alleen spinnen als er nog niets is.
+    setRbResults(cached?.stations ?? []);
+    setRbMore(cached?.more ?? false);
+    setRbError('');
+    setRbLoading(!cached);
+    const t = window.setTimeout(() => {
+      load(0)
+        .then((page) => {
+          if (cancelled) return;
+          if (cacheable) persistRbCache(key, { stations: page.stations, offset: RB_PAGE, more: page.more });
+          setRbResults(page.stations);
+          setRbMore(page.more);
+          setRbLoading(false);
+        })
+        .catch((e) => {
+          if (cancelled) return;
+          // Storing: hou de cache als die er is, anders toon de fout.
+          if (cacheable && rbCache.current[key]) {
+            setRbResults(rbCache.current[key].stations);
+            setRbMore(rbCache.current[key].more);
+            setRbError('');
+          } else {
+            setRbError((e as Error).message);
+            setRbResults([]);
+            setRbMore(false);
+          }
+          setRbLoading(false);
+        });
+    }, q ? 300 : 0); // korte debounce tijdens typen
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, search]);
+
+  // Volgende pagina laden (infinite scroll). Dedupt op URL en werkt de cache bij.
+  async function loadMoreRb() {
+    const { key, load, paged, cacheable } = rbContext();
+    if (!load || !paged || !rbMore || rbLoadingMore) return;
+    setRbLoadingMore(true);
+    try {
+      const offset = (cacheable ? rbCache.current[key]?.offset : undefined) ?? rbResults.length;
+      const page = await load(offset);
+      const have = new Set(rbResults.map((s) => s.url));
+      const merged = [...rbResults, ...page.stations.filter((s) => !have.has(s.url))];
+      setRbResults(merged);
+      setRbMore(page.more);
+      if (cacheable) persistRbCache(key, { stations: merged, offset: offset + RB_PAGE, more: page.more });
+    } catch {
+      // laat het bij wat er is; volgende scroll probeert opnieuw
+    } finally {
+      setRbLoadingMore(false);
+    }
+  }
+
+  useEffect(() => {
     if (hydrated) Preferences.set({ key: PREF_VIEW, value: view });
   }, [view, hydrated]);
 
-  // Sync volume when speaker changes
+  // Sync (groeps)volume when the focused group changes
   useEffect(() => {
     if (!selectedIp) return;
-    sonosGetVolume(selectedIp).then(setVolumeState).catch(() => {});
+    getGroupVolume(selectedIp).then(setVolumeState).catch(() => {});
   }, [selectedIp]);
+
+  // Poll de zone-topologie (welke speakers zijn gegroepeerd) elke 5s + direct.
+  // Zo weerspiegelt de app altijd de echte Sonos-staat, ook groepen die elders
+  // (officiële app, hardware, wekker) gemaakt zijn.
+  const refreshGroups = async (fromIp?: string) => {
+    const ip = fromIp || selectedIp || speakers[0]?.ip;
+    if (!ip) return;
+    try {
+      setGroups(await getZoneGroupState(ip));
+    } catch {
+      // negeer — behoud laatst bekende groepen
+    }
+  };
+  useEffect(() => {
+    if (!hydrated || speakers.length === 0) return;
+    let cancelled = false;
+    const tick = async () => {
+      const ip = selectedIp || speakers[0].ip;
+      try {
+        const g = await getZoneGroupState(ip);
+        if (!cancelled) setGroups(g);
+      } catch {
+        // negeer netwerkfouten tijdens polling
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, speakers.length, selectedIp]);
+
+  // Houd selectedIp altijd op de coordinator van z'n groep. Als de gefocuste
+  // speaker follower wordt, verwijst selectedIp door naar de coordinator zodat
+  // afspelen/volume/nu-speelt op de hele groep werken.
+  useEffect(() => {
+    if (!groups.length || !selectedIp) return;
+    const g = groups.find((grp) => grp.members.some((m) => m.ip === selectedIp));
+    if (g && g.coordinatorIp && g.coordinatorIp !== selectedIp) {
+      setSelectedIp(g.coordinatorIp);
+    }
+  }, [groups, selectedIp]);
 
   // Re-probe geselecteerde speaker wanneer UUID ontbreekt (oude opslag voor schemawijziging)
   useEffect(() => {
@@ -219,7 +477,24 @@ export default function Home() {
   async function handleScan() {
     setScanning(true);
     setScanProgress(0);
+    // De gecachte lijst waartegen we reachability verifiëren (pre-scan snapshot).
+    const cachedBefore = speakers;
     try {
+      // STAP 1 — snel opschonen. Verifieer de cache met een directe probe (parallel,
+      // ~1,5s) en gooi meteen weg wat hier niet reageert. Dit staat BEWUST vóór de
+      // trage volledige subnet-scan, anders zie je bij het openen seconden(lang) de
+      // spook-speakers van een ander netwerk terwijl de scan nog draait.
+      // Reachability i.p.v. subnet-prefix: thuis én kantoor kunnen 192.168.1.x zijn.
+      let base = cachedBefore;
+      if (cachedBefore.length) {
+        base = (
+          await Promise.all(cachedBefore.map((s) => checkSpeaker(s.ip).then((r) => (r ? s : null))))
+        ).filter((s): s is Speaker => s !== null);
+        setSpeakers(base);
+        setSelectedIp((cur) => (base.some((s) => s.ip === cur) ? cur : base[0]?.ip ?? ''));
+      }
+
+      // STAP 2 — volledige scan voor nieuwe speakers op dit netwerk.
       const found = await discover(
         (done, total) => setScanProgress(Math.round((done / total) * 100)),
         customSubnet || undefined,
@@ -229,12 +504,13 @@ export default function Home() {
           setSelectedIp((cur) => cur || sp.ip);
         }
       );
-      if (found.length === 0) {
-        setToast('Geen Sonos gevonden. Probeer handmatig IP toevoegen.');
+      const finalList = mergeSpeakers(base, found);
+      setSpeakers(finalList);
+      setSelectedIp((cur) => (finalList.some((s) => s.ip === cur) ? cur : found[0]?.ip ?? finalList[0]?.ip ?? ''));
+      if (finalList.length === 0) {
+        setToast('Geen Sonos op dit netwerk gevonden. Probeer handmatig IP toevoegen.');
       } else {
-        setSpeakers((prev) => mergeSpeakers(prev, found));
-        if (!selectedIp) setSelectedIp(found[0].ip);
-        setToast(`${found.length} speaker(s) gevonden.`);
+        setToast(`${finalList.length} speaker(s) op dit netwerk.`);
       }
     } catch (e) {
       setToast(`Scan mislukt: ${(e as Error).message}`);
@@ -263,12 +539,29 @@ export default function Home() {
     }
   }
 
-  async function handlePlay(station: Station) {
+  // Verwijder een speaker uit de lijst (bv. verhuisd IP / uitgezet toestel).
+  function removeSpeaker(ip: string) {
+    const remaining = speakers.filter((s) => s.ip !== ip);
+    setSpeakers(remaining);
+    if (selectedIp === ip) setSelectedIp(remaining[0]?.ip ?? '');
+  }
+
+  // Onthoud een radio-browser-zender zodat favorieten/recent 'm later kunnen tonen
+  // (curated zenders staan al in allStations en hoeven niet in de cache).
+  function rememberStation(s: RowStation) {
+    if (STATIONS.some((c) => c.url === s.url) || customStations.some((c) => c.url === s.url)) return;
+    setKnownStations((prev) =>
+      prev[s.url] ? prev : { ...prev, [s.url]: { name: s.name, url: s.url, favicon: s.favicon } }
+    );
+  }
+
+  async function handlePlay(station: RowStation) {
     if (!selectedIp) {
       setToast('Selecteer eerst een speaker.');
       return;
     }
     setLastStation(station);
+    rememberStation(station);
     setRecent((prev) => [station.url, ...prev.filter((u) => u !== station.url)].slice(0, RECENT_MAX));
     setBusy(true);
     try {
@@ -276,7 +569,19 @@ export default function Home() {
       // Direct refreshen voor snelle feedback (anders pas na 5s poll)
       setTimeout(() => getNowPlaying(selectedIp).then(setNowPlaying).catch(() => {}), 800);
     } catch (e) {
-      setToast(`Afspelen mislukt: ${(e as Error).message}`);
+      const msg = (e as Error).message;
+      // Onbereikbaar (proxy 502 / time-out / dood IP)? Herverifieer en ruim de
+      // speaker op als hij echt weg is — dan sturen we niet blijvend naar een dood IP.
+      if (/\b502\b|time-out|Failed to fetch|NetworkError/i.test(msg)) {
+        const still = await checkSpeaker(selectedIp).catch(() => null);
+        if (!still) {
+          const dead = speakers.find((s) => s.ip === selectedIp);
+          removeSpeaker(selectedIp);
+          setToast(`${dead?.room ?? 'Speaker'} (${selectedIp}) onbereikbaar, verwijderd. Scan opnieuw.`);
+          return;
+        }
+      }
+      setToast(`Afspelen mislukt: ${msg}`);
     } finally {
       setBusy(false);
     }
@@ -310,9 +615,36 @@ export default function Home() {
     setVolumeState(v);
     if (!selectedIp) return;
     try {
-      await sonosSetVolume(selectedIp, v);
+      await setGroupVolume(selectedIp, v);
     } catch {
       // negeer korte fouten tijdens slepen
+    }
+  }
+
+  // Voeg een speaker toe aan de gefocuste groep of haal 'm eruit (checkbox-sheet).
+  async function handleToggleMember(speaker: Speaker) {
+    if (speaker.ip === selectedIp) return; // coordinator zelf — anker, niet togglen
+    const focused = groups.find((g) => g.members.some((m) => m.ip === selectedIp));
+    const coordinatorUuid = focused?.coordinatorUuid ?? selectedSpeaker?.uuid;
+    if (!coordinatorUuid) {
+      setToast('Coordinator-UUID onbekend — scan opnieuw.');
+      return;
+    }
+    const inGroup = !!focused?.members.some((m) => m.ip === speaker.ip);
+    setBusy(true);
+    try {
+      if (inGroup) {
+        await leaveGroup(speaker.ip);
+      } else {
+        await joinGroup(speaker.ip, coordinatorUuid);
+      }
+      // Sonos is even consistent-eventueel; kleine pauze, dan opnieuw uitlezen.
+      await new Promise((r) => setTimeout(r, 400));
+      await refreshGroups();
+    } catch (e) {
+      setToast(`Groep aanpassen mislukt: ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -333,6 +665,26 @@ export default function Home() {
 
   // -------- Alarms (op de geselecteerde speaker) --------
   const selectedSpeaker = speakers.find((s) => s.ip === selectedIp);
+
+  // -------- Groepen (afgeleid van de zone-topologie) --------
+  // De gefocuste groep = de groep die de geselecteerde (coordinator-)speaker bevat.
+  const focusedGroup = groups.find((g) => g.members.some((m) => m.ip === selectedIp));
+  const focusedSize = focusedGroup?.members.length ?? 1;
+  const isGroup = focusedSize > 1;
+  // Label voor kamer-balk/eyebrow: "Kantoor" of "Kantoor +1".
+  const focusedLabel =
+    (focusedGroup?.room ?? selectedSpeaker?.room ?? 'Sonos') + (isGroup ? ` +${focusedSize - 1}` : '');
+  // Chips = groepen (elke losse speaker is een groep van één). Val terug op de
+  // platte speakerlijst zolang de topologie nog niet geladen is.
+  const roomChips =
+    groups.length > 0
+      ? groups.map((g) => ({
+          key: g.coordinatorIp,
+          coordinatorIp: g.coordinatorIp,
+          label: g.room + (g.members.length > 1 ? ` +${g.members.length - 1}` : ''),
+          extra: g.members.length - 1
+        }))
+      : speakers.map((s) => ({ key: s.ip, coordinatorIp: s.ip, label: s.room, extra: 0 }));
 
   async function refreshAlarms() {
     if (!selectedIp) return;
@@ -449,11 +801,22 @@ export default function Home() {
   const byUrl = new Map(allStations.map((s) => [s.url, s]));
   const searching = search.trim().length > 0;
 
+  // Zit je in een genre/land-view? Dan blijft dat filter actief tijdens het zoeken:
+  // de zoekbalk filtert BINNEN dat genre/land (scoped), i.p.v. de globale zoeklijst.
+  const inGenreOrCountry = (view as string).startsWith('g:') || (view as string).startsWith('c:');
+  const showRbList = inGenreOrCountry || (view === 'top' && !searching);
+  const showGlobalSearch = searching && !inGenreOrCountry;
+
   const countByCountry = (code: CountryCode) =>
     allStations.filter((s) => s.country === code).length;
 
-  // Zenders voor de huidige stationlijst (bij zoeken: globaal; anders per view).
-  const visibleStations: Station[] = (() => {
+  // Resolve een opgeslagen URL naar een toonbare zender: curated óf onthouden
+  // radio-browser-zender (voor favorieten/recent).
+  const resolveStation = (u: string): RowStation | undefined => byUrl.get(u) ?? knownStations[u];
+
+  // Curated zenders voor de huidige view (zoeken: curated matches; radio-browser
+  // resultaten worden apart via rbResults getoond).
+  const visibleStations: RowStation[] = (() => {
     const q = search.trim().toLowerCase();
     if (q) {
       return allStations.filter(
@@ -461,27 +824,38 @@ export default function Home() {
       );
     }
     if (view === 'fav') {
-      return favorites.map((u) => byUrl.get(u)).filter((s): s is Station => !!s);
+      return favorites.map(resolveStation).filter((s): s is RowStation => !!s);
     }
     if (view === 'recent') {
-      return recent.map((u) => byUrl.get(u)).filter((s): s is Station => !!s);
+      return recent.map(resolveStation).filter((s): s is RowStation => !!s);
     }
-    if (view === 'picker') return [];
+    if (view === 'picker' || view === 'genres' || view === 'countries' || view === 'top') return [];
+    if ((view as string).startsWith('g:') || (view as string).startsWith('c:')) return [];
     return allStations.filter((s) => s.country === view);
   })();
 
   // Titel van de huidige (niet-picker) view, voor de terug-balk.
-  const viewTitle =
-    view === 'fav'
-      ? 'Favorieten'
-      : view === 'recent'
-        ? 'Recent'
-        : view === 'picker'
-          ? ''
-          : `${countryOf(view).flag} ${countryOf(view).name}`;
+  const viewTitle = (() => {
+    const v = view as string;
+    if (view === 'fav') return 'Favorieten';
+    if (view === 'recent') return 'Recent';
+    if (view === 'genres') return 'Genres';
+    if (view === 'countries') return 'Landen wereldwijd';
+    if (view === 'top') return '🔥 Wereldwijd populair';
+    if (v.startsWith('g:')) {
+      const g = GENRES.find((x) => x.tag === v.slice(2));
+      return g ? `${g.emoji} ${g.label}` : v.slice(2);
+    }
+    if (v.startsWith('c:')) {
+      const c = DISCOVER_COUNTRIES.find((x) => x.cc === v.slice(2));
+      return c ? `${c.flag} ${c.name}` : v.slice(2);
+    }
+    if (view === 'picker') return '';
+    return `${countryOf(view as CountryCode).flag} ${countryOf(view as CountryCode).name}`;
+  })();
 
   // Eén stationrij — herbruikt in picker-views én zoekresultaten.
-  const renderStationRow = (s: Station, showFlag = false) => {
+  const renderStationRow = (s: RowStation, opts: { showFlag?: boolean; subtitle?: string } = {}) => {
     const on = nowPlaying?.state === 'PLAYING' && nowPlaying.stationName === s.name;
     return (
       <div
@@ -490,13 +864,28 @@ export default function Home() {
         onClick={() => !busy && selectedIp && handlePlay(s)}
       >
         <div className="sr-play">
-          <IonIcon icon={on ? volumeHigh : play} />
+          {on ? (
+            <IonIcon icon={volumeHigh} />
+          ) : s.favicon ? (
+            <img
+              className="sr-thumb"
+              src={s.favicon}
+              alt=""
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).style.display = 'none';
+              }}
+            />
+          ) : (
+            <IonIcon icon={play} />
+          )}
         </div>
         <div className="sr-meta">
           <div className="sr-name">{s.name}</div>
           <div className="sr-url">
-            {showFlag && <span style={{ marginRight: 6 }}>{countryOf(s.country).flag}</span>}
-            {s.url}
+            {opts.showFlag && s.country && (
+              <span style={{ marginRight: 6 }}>{countryOf(s.country).flag}</span>
+            )}
+            {opts.subtitle ?? s.url}
           </div>
         </div>
         <button
@@ -504,6 +893,7 @@ export default function Home() {
           style={{ color: isFavorite(s.url) ? 'var(--ion-color-primary)' : '#74778b' }}
           onClick={(e) => {
             e.stopPropagation();
+            rememberStation(s);
             toggleFavorite(s.url);
           }}
           aria-label={isFavorite(s.url) ? 'Verwijder uit favorieten' : 'Toevoegen aan favorieten'}
@@ -527,6 +917,17 @@ export default function Home() {
     );
   };
 
+  // Radio-browser-zender als rij (favicon + land · codec-subtitel).
+  const renderRbRow = (s: RbStation) => {
+    const bits: string[] = [];
+    if (s.country) bits.push(s.country);
+    if (s.codec) bits.push(s.bitrate ? `${s.codec} ${s.bitrate}k` : s.codec);
+    return renderStationRow(toPlayable(s), { subtitle: bits.join(' · ') || s.url });
+  };
+
+  // Radio-browser-resultaten dedupt tegen curated matches (op URL), voor zoeken.
+  const rbFiltered = rbResults.filter((r) => !visibleStations.some((s) => s.url === r.url));
+
   return (
     <IonPage>
       <IonHeader>
@@ -544,26 +945,41 @@ export default function Home() {
           </IonButtons>
         </IonToolbar>
 
-        {/* Kamer-balk — de actieve Sonos is de context voor alles eronder */}
+        {/* Kamer-/groep-balk — de actieve groep is de context voor alles eronder */}
         {speakers.length > 0 && (
           <IonToolbar>
-            <div className="sr-rooms">
-              {speakers.map((s) => {
-                const playingHere = s.ip === selectedIp && !!nowPlaying && nowPlaying.state === 'PLAYING';
-                return (
-                  <button
-                    key={s.ip}
-                    className={`sr-room${s.ip === selectedIp ? ' active' : ''}`}
-                    onClick={() => setSelectedIp(s.ip)}
-                  >
-                    {playingHere && <span className="sr-dot" />}
-                    {s.room}
-                  </button>
-                );
-              })}
-              <button className="sr-room add" onClick={() => setSpeakerPopoverOpen(true)}>
-                {scanning ? `Zoeken ${scanProgress}%` : '+'}
-              </button>
+            <div className="sr-roombar">
+              <div className="sr-rooms">
+                {roomChips.map((chip) => {
+                  const active = chip.coordinatorIp === selectedIp;
+                  const playingHere = active && !!nowPlaying && nowPlaying.state === 'PLAYING';
+                  return (
+                    <button
+                      key={chip.key}
+                      className={`sr-room${active ? ' active' : ''}`}
+                      onClick={() => setSelectedIp(chip.coordinatorIp)}
+                    >
+                      {playingHere && <span className="sr-dot" />}
+                      {chip.extra > 0 ? chip.label.replace(/ \+\d+$/, '') : chip.label}
+                      {chip.extra > 0 && <span className="sr-count">+{chip.extra}</span>}
+                    </button>
+                  );
+                })}
+                <button className="sr-room add" onClick={() => setSpeakerPopoverOpen(true)}>
+                  {scanning ? `Zoeken ${scanProgress}%` : '+'}
+                </button>
+              </div>
+              {/* Groeperen kan pas met 2+ speakers; actief = er is al een groep gevormd */}
+              {speakers.length > 1 && selectedIp && (
+                <button
+                  className={`sr-groupbtn${(focusedGroup?.members.length ?? 0) > 1 ? ' active' : ''}`}
+                  onClick={() => setGroupEditOpen(true)}
+                  aria-label="Groep bewerken"
+                  title="Groep bewerken"
+                >
+                  <IonIcon icon={gitNetworkOutline} />
+                </button>
+              )}
             </div>
           </IonToolbar>
         )}
@@ -595,7 +1011,7 @@ export default function Home() {
                 }}
               >
                 {speakers.map((s) => (
-                  <IonItem key={s.ip}>
+                  <IonItem key={speakerKey(s)}>
                     <IonRadio slot="start" value={s.ip} />
                     <IonLabel>
                       <h3>{s.room}</h3>
@@ -603,6 +1019,18 @@ export default function Home() {
                         {s.ip} · {s.modelName}
                       </p>
                     </IonLabel>
+                    <IonButton
+                      slot="end"
+                      fill="clear"
+                      color="medium"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeSpeaker(s.ip);
+                        setToast(`${s.room} (${s.ip}) verwijderd.`);
+                      }}
+                    >
+                      <IonIcon icon={trash} slot="icon-only" />
+                    </IonButton>
                   </IonItem>
                 ))}
               </IonRadioGroup>
@@ -666,6 +1094,46 @@ export default function Home() {
         </IonContent>
       </IonPopover>
 
+      {/* Groep-editor — vink speakers aan om ze samen (in sync) te laten spelen */}
+      <IonModal
+        className="sr-group-sheet"
+        isOpen={groupEditOpen}
+        onDidDismiss={() => setGroupEditOpen(false)}
+        initialBreakpoint={0.6}
+        breakpoints={[0, 0.6, 0.9]}
+      >
+        <IonContent className="ion-padding">
+          <div className="sr-form-title">Groep bewerken</div>
+          <p className="sr-group-hint">
+            Tik speakers aan om ze bij <b style={{ color: '#ffd9a3' }}>{selectedSpeaker?.room ?? 'de speaker'}</b> te
+            voegen. Ze spelen dan dezelfde zender, in sync.
+          </p>
+          {speakers.map((s) => {
+            const isCoord = s.ip === selectedIp;
+            const inGroup = isCoord || !!focusedGroup?.members.some((m) => m.ip === s.ip);
+            return (
+              <button
+                key={s.ip}
+                className={`sr-spk${inGroup ? ' on' : ''}`}
+                disabled={isCoord || busy}
+                onClick={() => handleToggleMember(s)}
+              >
+                <div className="sr-spk-meta">
+                  <div className="sr-spk-name">{s.room}</div>
+                  <div className="sr-spk-sub">
+                    {s.ip} · {s.modelName}
+                  </div>
+                </div>
+                {isCoord ? <span className="sr-coord">coördinator</span> : <div className="sr-chk">✓</div>}
+              </button>
+            );
+          })}
+          <IonButton expand="block" style={{ marginTop: 10 }} onClick={() => setGroupEditOpen(false)}>
+            Klaar
+          </IonButton>
+        </IonContent>
+      </IonModal>
+
       <IonContent className="ion-padding">
         {/* ---- Tab: Nu — geen speaker ---- */}
         {tab === 'now' && !selectedIp && (
@@ -695,7 +1163,7 @@ export default function Home() {
                         <span />
                       </span>
                     )}
-                    {nowPlaying.state === 'PLAYING' ? 'Speelt nu' : 'Gepauzeerd'} · {selectedSpeaker?.room}
+                    {nowPlaying.state === 'PLAYING' ? 'Speelt nu' : 'Gepauzeerd'} · {focusedLabel}
                   </span>
                   <h1 className="sr-station">{nowPlaying.stationName ?? 'Radio'}</h1>
                   {(nowPlaying.streamContent || nowPlaying.title) && (
@@ -708,7 +1176,7 @@ export default function Home() {
                 </>
               ) : (
                 <>
-                  <span className="sr-eyebrow idle">Stil · {selectedSpeaker?.room}</span>
+                  <span className="sr-eyebrow idle">Stil · {focusedLabel}</span>
                   <div className="sr-hero-idle">Niets aan het afspelen. Kies een zender om te starten.</div>
                 </>
               )}
@@ -716,7 +1184,9 @@ export default function Home() {
 
             <div className="sr-card sr-vol-card">
               <div className="sr-vol-top">
-                <span className="sr-h2">Volume</span>
+                <span className="sr-h2">
+                  Volume{isGroup && <span className="sr-groupbadge">groep · {focusedSize}</span>}
+                </span>
                 <span className="sr-vol-val">{volume}</span>
               </div>
               <IonRange
@@ -757,24 +1227,44 @@ export default function Home() {
           <IonSearchbar
             value={search}
             onIonInput={(e) => setSearch(e.detail.value ?? '')}
-            placeholder="Zoek zender..."
+            placeholder={inGenreOrCountry ? `Zoek in ${viewTitle}...` : 'Zoek zender...'}
             debounce={150}
           />
 
-          {/* Zoeken — globaal over alle landen, plat met land-vlag per rij */}
-          {searching && (
+          {/* Globaal zoeken — curated matches eerst, daarna live radio-browser (duizenden) */}
+          {showGlobalSearch && (
             <div className="sr-list">
-              {visibleStations.length === 0 && (
+              {[...visibleStations]
+                .sort((a, b) => a.name.localeCompare(b.name))
+                .map((s) => renderStationRow(s, { showFlag: true }))}
+              {rbFiltered.length > 0 && (
+                <div className="sr-list-label">Meer via radio-browser</div>
+              )}
+              {rbFiltered.map((s) => renderRbRow(s))}
+              {rbLoading && (
+                <div className="sr-loading">
+                  <IonSpinner name="dots" /> zoeken…
+                </div>
+              )}
+              {!rbLoading && visibleStations.length === 0 && rbFiltered.length === 0 && (
                 <div className="sr-empty">
                   <IonIcon icon={radioIcon} className="sr-empty-icon" />
                   <p>Geen zender gevonden voor "{search}".</p>
                 </div>
               )}
-              {visibleStations.map((s) => renderStationRow(s, true))}
+              <IonInfiniteScroll
+                disabled={!rbMore || rbLoading}
+                onIonInfinite={async (e) => {
+                  await loadMoreRb();
+                  (e.target as HTMLIonInfiniteScrollElement).complete();
+                }}
+              >
+                <IonInfiniteScrollContent loadingText="Meer zenders laden…" />
+              </IonInfiniteScroll>
             </div>
           )}
 
-          {/* Picker — landen + virtuele groepen */}
+          {/* Picker — Ontdek (radio-browser) + curated landen */}
           {!searching && view === 'picker' && (
             <div className="sr-list">
               {favorites.length > 0 && (
@@ -791,6 +1281,25 @@ export default function Home() {
                   <span className="sr-country-count">{recent.length}</span>
                 </button>
               )}
+
+              <div className="sr-list-label">Ontdek</div>
+              <button className="sr-country-row" onClick={() => setView('genres')}>
+                <span className="sr-country-flag">🎚️</span>
+                <span className="sr-country-name">Genres</span>
+                <IonIcon icon={chevronBack} style={{ transform: 'rotate(180deg)', opacity: 0.4 }} />
+              </button>
+              <button className="sr-country-row" onClick={() => setView('countries')}>
+                <span className="sr-country-flag">🌍</span>
+                <span className="sr-country-name">Landen wereldwijd</span>
+                <IonIcon icon={chevronBack} style={{ transform: 'rotate(180deg)', opacity: 0.4 }} />
+              </button>
+              <button className="sr-country-row" onClick={() => setView('top')}>
+                <span className="sr-country-flag">🔥</span>
+                <span className="sr-country-name">Wereldwijd populair</span>
+                <IonIcon icon={chevronBack} style={{ transform: 'rotate(180deg)', opacity: 0.4 }} />
+              </button>
+
+              <div className="sr-list-label">Aanbevolen</div>
               {COUNTRIES.slice()
                 .sort((a, b) => a.order - b.order)
                 .filter((c) => countByCountry(c.code) > 0)
@@ -804,31 +1313,124 @@ export default function Home() {
             </div>
           )}
 
-          {/* Stationlijst binnen een view (land / favorieten / recent) */}
-          {!searching && view !== 'picker' && (
+          {/* Genres-menu (radio-browser tags) */}
+          {!searching && view === 'genres' && (
             <>
               <button className="sr-back-row" onClick={() => setView('picker')}>
                 <IonIcon icon={chevronBack} />
-                <span>Alle landen</span>
+                <span>Terug</span>
                 <span className="sr-back-title">{viewTitle}</span>
               </button>
               <div className="sr-list">
-                {visibleStations.length === 0 && (
-                  <div className="sr-empty">
-                    <IonIcon icon={radioIcon} className="sr-empty-icon" />
-                    <p>
-                      {view === 'fav'
-                        ? 'Nog geen favorieten — tik het sterretje bij een zender.'
-                        : view === 'recent'
-                          ? 'Nog niets afgespeeld.'
-                          : 'Geen zenders.'}
-                    </p>
-                  </div>
-                )}
-                {visibleStations.map((s) => renderStationRow(s))}
+                {GENRES.map((g) => (
+                  <button key={g.tag} className="sr-country-row" onClick={() => setView(`g:${g.tag}`)}>
+                    <span className="sr-country-flag">{g.emoji}</span>
+                    <span className="sr-country-name">{g.label}</span>
+                    <IonIcon icon={chevronBack} style={{ transform: 'rotate(180deg)', opacity: 0.4 }} />
+                  </button>
+                ))}
               </div>
             </>
           )}
+
+          {/* Landen-menu (radio-browser countrycode) */}
+          {!searching && view === 'countries' && (
+            <>
+              <button className="sr-back-row" onClick={() => setView('picker')}>
+                <IonIcon icon={chevronBack} />
+                <span>Terug</span>
+                <span className="sr-back-title">{viewTitle}</span>
+              </button>
+              <div className="sr-list">
+                {DISCOVER_COUNTRIES.map((c) => (
+                  <button key={c.cc} className="sr-country-row" onClick={() => setView(`c:${c.cc}`)}>
+                    <span className="sr-country-flag">{c.flag}</span>
+                    <span className="sr-country-name">{c.name}</span>
+                    <IonIcon icon={chevronBack} style={{ transform: 'rotate(180deg)', opacity: 0.4 }} />
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {/* Radio-browser zenderlijst (genre / land / top), alfabetisch. Zoeken filtert
+              binnen dit genre/land (scoped) — de land/genre-context blijft actief. */}
+          {showRbList && (
+              <>
+                <button
+                  className="sr-back-row"
+                  onClick={() =>
+                    setView(
+                      (view as string).startsWith('g:')
+                        ? 'genres'
+                        : (view as string).startsWith('c:')
+                          ? 'countries'
+                          : 'picker'
+                    )
+                  }
+                >
+                  <IonIcon icon={chevronBack} />
+                  <span>Terug</span>
+                  <span className="sr-back-title">{viewTitle}</span>
+                </button>
+                <div className="sr-list">
+                  {rbLoading && (
+                    <div className="sr-loading">
+                      <IonSpinner name="dots" /> laden…
+                    </div>
+                  )}
+                  {!rbLoading && rbError && (
+                    <div className="sr-empty">
+                      <IonIcon icon={radioIcon} className="sr-empty-icon" />
+                      <p>Kon zenders niet laden. Controleer je internet.</p>
+                    </div>
+                  )}
+                  {!rbLoading && !rbError && rbResults.length === 0 && (
+                    <div className="sr-empty">
+                      <IonIcon icon={radioIcon} className="sr-empty-icon" />
+                      <p>{searching ? `Geen zenders voor "${search.trim()}" hier.` : 'Geen zenders gevonden.'}</p>
+                    </div>
+                  )}
+                  {rbResults.map((s) => renderRbRow(s))}
+                </div>
+                <IonInfiniteScroll
+                  disabled={!rbMore || rbLoading}
+                  onIonInfinite={async (e) => {
+                    await loadMoreRb();
+                    (e.target as HTMLIonInfiniteScrollElement).complete();
+                  }}
+                >
+                  <IonInfiniteScrollContent loadingText="Meer zenders laden…" />
+                </IonInfiniteScroll>
+              </>
+            )}
+
+          {/* Curated stationlijst (land / favorieten / recent) */}
+          {!searching &&
+            (view === 'fav' || view === 'recent' || COUNTRIES.some((c) => c.code === view)) && (
+              <>
+                <button className="sr-back-row" onClick={() => setView('picker')}>
+                  <IonIcon icon={chevronBack} />
+                  <span>Terug</span>
+                  <span className="sr-back-title">{viewTitle}</span>
+                </button>
+                <div className="sr-list">
+                  {visibleStations.length === 0 && (
+                    <div className="sr-empty">
+                      <IonIcon icon={radioIcon} className="sr-empty-icon" />
+                      <p>
+                        {view === 'fav'
+                          ? 'Nog geen favorieten — tik het sterretje bij een zender.'
+                          : view === 'recent'
+                            ? 'Nog niets afgespeeld.'
+                            : 'Geen zenders.'}
+                      </p>
+                    </div>
+                  )}
+                  {visibleStations.map((s) => renderStationRow(s, { showFlag: view === 'fav' || view === 'recent' }))}
+                </div>
+              </>
+            )}
 
           {!showAddStation ? (
             <IonButton
@@ -1082,8 +1684,19 @@ function recurrenceLabel(r: string): string {
   }
 }
 
+// Speakers identificeren we op hun stabiele Sonos-uuid (RINCON), niet op IP: een
+// speaker kan via DHCP een ander IP krijgen en zou anders als spook-duplicaat
+// blijven hangen (dood IP → 502 bij afspelen). Val terug op IP als uuid ontbreekt.
+const speakerKey = (s: Speaker): string => s.uuid || s.ip;
+
 function mergeSpeakers(prev: Speaker[], next: Speaker[]): Speaker[] {
-  const map = new Map(prev.map((s) => [s.ip, s]));
-  for (const s of next) map.set(s.ip, s);
-  return Array.from(map.values()).sort((a, b) => a.room.localeCompare(b.room));
+  const map = new Map(prev.map((s) => [speakerKey(s), s]));
+  for (const s of next) map.set(speakerKey(s), s); // zelfde uuid @ nieuw IP → bijgewerkt
+  // Als een nieuw toestel een IP claimt dat nog aan een oude (andere) entry hing,
+  // laat die oude vallen — anders sturen we naar een dood IP.
+  const newKeys = new Set(next.map(speakerKey));
+  const claimedIps = new Set(next.map((s) => s.ip));
+  return Array.from(map.values())
+    .filter((s) => newKeys.has(speakerKey(s)) || !claimedIps.has(s.ip))
+    .sort((a, b) => a.room.localeCompare(b.room));
 }
