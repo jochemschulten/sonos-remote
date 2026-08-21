@@ -44,6 +44,8 @@ import {
   gitNetworkOutline
 } from 'ionicons/icons';
 import { Preferences } from '@capacitor/preferences';
+import ScheduleCard from './ScheduleCard';
+import { isScheduleTitle } from './schedule';
 
 import { STATIONS, Station, COUNTRIES, countryOf, CountryCode } from './stations';
 import {
@@ -685,6 +687,11 @@ export default function Home() {
           extra: g.members.length - 1
         }))
       : speakers.map((s) => ({ key: s.ip, coordinatorIp: s.ip, label: s.room, extra: 0 }));
+
+  // Wekkers die bij het dagschema horen staan in de schema-kaart, niet in de losse lijst.
+  const alarmTitle = (a: Alarm) => a.programMetaData.match(/<dc:title>([^<]*)<\/dc:title>/)?.[1] ?? '';
+  const manualAlarms = alarms.filter((a) => !isScheduleTitle(alarmTitle(a)));
+  const scheduleAlarmCount = alarms.length - manualAlarms.length;
 
   async function refreshAlarms() {
     if (!selectedIp) return;
@@ -1489,10 +1496,19 @@ export default function Home() {
 
         {/* ---- Tab: Wekker (alarms op eigen pagina) ---- */}
         {tab === 'alarms' && selectedIp && (
+          <>
+          <ScheduleCard
+            ip={selectedIp}
+            uuid={selectedSpeaker?.uuid}
+            room={selectedSpeaker?.room ?? 'Sonos'}
+            stations={allStations}
+            onToast={setToast}
+            onAlarmsChanged={refreshAlarms}
+          />
           <section style={{ marginBottom: 24 }}>
             <div className="sr-card-head">
               <IonIcon icon={alarmIcon} color="primary" />
-              <h2 className="sr-h2" style={{ flex: 1 }}>Wekkers · {selectedSpeaker?.room}</h2>
+              <h2 className="sr-h2" style={{ flex: 1 }}>Losse wekkers · {selectedSpeaker?.room}</h2>
               <IonButton size="small" fill="clear" onClick={refreshAlarms}>
                 <IonIcon icon={refresh} slot="icon-only" />
               </IonButton>
@@ -1504,13 +1520,18 @@ export default function Home() {
               </IonNote>
             )}
 
-            {alarms.length === 0 && (
+            {manualAlarms.length === 0 && (
               <div className="sr-empty" style={{ padding: '32px 16px' }}>
                 <IonIcon icon={alarmIcon} className="sr-empty-icon" />
-                <p>Nog geen wekkers. Voeg er één toe hieronder.</p>
+                <p>Nog geen losse wekkers. Voeg er één toe hieronder.</p>
               </div>
             )}
-            {alarms.map((a) => {
+            {scheduleAlarmCount > 0 && (
+              <IonNote style={{ display: 'block', marginBottom: 10 }}>
+                {scheduleAlarmCount} wekkers op deze Sonos horen bij het dagschema.
+              </IonNote>
+            )}
+            {manualAlarms.map((a) => {
               const stopLabel = a.duration && a.duration !== '00:00:00'
                 ? durationToStop(a.startTime.slice(0, 5), a.duration.slice(0, 5))
                 : 'door';
@@ -1641,6 +1662,7 @@ export default function Home() {
               </div>
             )}
           </section>
+          </>
         )}
 
         <IonToast

@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-08-21
+
+### Completed
+- **Dagschema** in de Wekker-tab: je zet de dag in tijdblokken (zender of "Stil") en de app vertaalt dat naar losse Sonos-wekkers die op de speaker zelf draaien. Duur van een blok volgt uit het volgende blok, het laatste blok loopt door over middernacht, een stil blok maakt geen wekker maar begrenst het blok ervóór.
+  - `src/schedule.ts` (puur, 22 tests): `compileSchedule`, `planSync`, `currentBlock`, `humanDuration`, `scheduleTitle`/`isScheduleTitle`.
+  - `src/scheduleSync.ts` (6 tests met een in-memory nep-speaker): `applyPlan` / `disableSchedule` / `removeSchedule` achter een smalle `AlarmApi`, plus `sonosAlarmApi` als echte implementatie. Wekkers krijgen titel `Schema · <zender>`, herhaling `DAILY`, per kamer.
+  - `src/ScheduleCard.tsx`: schema-kaart boven de losse wekkers, met 24-uursstrip, "nu speelt"-regel, blok-editor en opruimknop. Schema per speaker bewaard in Preferences (`schedule:<uuid>` + `scheduleLinks:<uuid>`).
+  - `Home.tsx`: wekkerlijst heet nu "Losse wekkers" en filtert schema-wekkers eruit (met telling), zodat niks dubbel staat.
+  - Eigenaarschap: alleen wekkers die de app zelf aanmaakte worden bijgewerkt/verwijderd; handmatige wekkers blijven staan.
+  - Uitzetten zet de wekkers op `Enabled=0` in plaats van ze te verwijderen; "Opruimen" gooit ze wel echt weg.
+- **Bug in de alarm-parser gevonden en gefixt** (raakte ook de bestaande wekkerlijst): `decodeXmlEntities` verving `&amp;` als eerste, waardoor dubbel-ge-escapete `ProgramMetaData` in één pass volledig werd uitgepakt en de aanhalingstekens daarin de attribuut-parsing braken. Gevolg: elk veld ná ProgramMetaData (Volume, PlayMode, IncludeLinkedZones) viel weg - wekkers toonden "vol 0" en de rauwe stream-URL in plaats van de zendernaam. `&amp;` gaat nu als laatste; parsing losgetrokken naar `parseAlarmList()` met 3 tests op een realistische Sonos-payload.
+- Testrunner toegevoegd (vitest, `npm test`): 31 tests.
+- Browser-verificatie `scripts/verify-schedule.mjs`: speelt het hele pad na in Chromium tegen een nep-Sonos (ListAlarms/CreateAlarm/UpdateAlarm/DestroyAlarm) en controleert de verstuurde SOAP-velden; screenshots in `builds/verify-schedule/`.
+
+### Todo
+- Testen op een echte Sonos: aantal wekkers dat een systeem accepteert, en hoe de overgang tussen twee blokken klinkt.
+
 ## 2026-07-06
 
 ### Completed

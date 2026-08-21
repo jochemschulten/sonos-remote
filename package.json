@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "start": "node server.mjs",
-    "cap:sync": "npm run build && cap sync"
+    "cap:sync": "npm run build && cap sync",
+    "test": "vitest run"
   },
   "dependencies": {
     "@capacitor/core": "^6.2.0",
@@ -28,6 +29,7 @@
     "@vitejs/plugin-react": "^4.3.3",
     "playwright": "^1.61.0",
     "typescript": "^5.6.3",
-    "vite": "^5.4.10"
+    "vite": "^5.4.10",
+    "vitest": "^4.1.11"
   }
 }

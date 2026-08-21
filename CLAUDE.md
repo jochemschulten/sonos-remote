@@ -19,6 +19,33 @@ Elke Sonos-speaker draait een UPnP-server op `http://{ip}:1400`. We sturen drie 
 
 Discovery: subnet-scan over poort 1400 (`/xml/device_description.xml` retourneert Sonos device info). Geen SSDP/UDP nodig — werkt vanuit WebView.
 
+## Dagschema
+
+De Wekker-tab heeft naast losse wekkers een **dagschema**: een lijst tijdblokken
+(`src/schedule.ts`) die wordt gecompileerd naar Sonos-wekkers en gesynchroniseerd
+via `src/scheduleSync.ts`. Regels:
+
+- Duur van een blok = tijd tot het volgende blok; het laatste blok wrapt over middernacht.
+- Een blok zonder zender ("Stil") maakt géén wekker, het begrenst alleen het blok ervóór.
+  Stil betekent dus "niets starten", niet "stop wat er speelt" - Sonos kent geen stop-wekker.
+- Schema-wekkers heten `Schema · <zender>` (`scheduleTitle`) en worden in de app uit de
+  losse wekkerlijst gefilterd. Alleen wekkers waarvan de app het id kent
+  (`scheduleLinks:<uuid>` in Preferences) worden bijgewerkt of verwijderd.
+- Schema uitzetten = wekkers op `Enabled=0`; "Opruimen" verwijdert ze echt.
+
+**Let op bij het lezen van alarms:** de Sonos levert de alarmlijst één keer ge-escaped op
+met `ProgramMetaData` daarin nóg een keer ge-escaped. `decodeXmlEntities` moet `&amp;`
+daarom als LAATSTE vervangen, anders breken de aanhalingstekens uit de metadata de
+attribuut-parsing en vallen Volume/PlayMode weg. Zie `parseAlarmList()` + tests.
+
+## Testen
+
+```bash
+npm test                                   # vitest: schedule-logica en alarm-parsing
+npm run build && (cd dist && python3 -m http.server 4399) &
+node scripts/verify-schedule.mjs           # klikpad in Chromium tegen een nep-Sonos
+```
+
 ## Development
 
 ```bash

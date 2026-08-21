@@ -149,11 +149,14 @@ export type NowPlaying = {
 
 const decodeXmlEntities = (s: string) =>
   s
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'");
+    .replace(/&apos;/g, "'")
+    // &amp; als laatste: anders pakt één decode-pass ook dubbel-ge-escapete
+    // inhoud (&amp;quot;) helemaal uit en breken de aanhalingstekens de
+    // attribuut-parsing van de alarmlijst.
+    .replace(/&amp;/g, '&');
 
 export async function getNowPlaying(ip: string): Promise<NowPlaying> {
   const [transportXml, positionXml, mediaXml] = await Promise.all([
@@ -305,7 +308,11 @@ function parseAlarmAttrs(s: string): Record<string, string> {
 }
 
 export async function listAlarms(ip: string): Promise<Alarm[]> {
-  const xml = await soap(ip, ALARM_PATH, ALARM_NS, 'ListAlarms', '');
+  return parseAlarmList(await soap(ip, ALARM_PATH, ALARM_NS, 'ListAlarms', ''));
+}
+
+/** Losgetrokken van het netwerk zodat de escaping-gevoelige parsing testbaar is. */
+export function parseAlarmList(xml: string): Alarm[] {
   const listEnc = xml.match(/<CurrentAlarmList>([\s\S]*?)<\/CurrentAlarmList>/)?.[1] ?? '';
   const list = decodeXmlEntities(listEnc);
   const alarms: Alarm[] = [];
