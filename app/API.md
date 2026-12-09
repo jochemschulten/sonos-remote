@@ -8,7 +8,8 @@ Alle object keys zijn `camelCase`. Fouten worden als Tauri-command errors terugg
 | `speakers` | geen | `Speaker[]` |
 | `groups` | `ip` | `ZoneGroup[]` |
 | `play_station` | `ip,url,title` | `void` |
-| `stop` | `ip` | `void` |
+| `stop` / `pause` | `ip` | `void` |
+| `get_transport_state` | `ip` | `string` |
 | `now_playing` | `ip` | `NowPlaying` |
 | `get_volume` / `get_group_volume` | `ip` | `number` |
 | `set_volume` / `set_group_volume` | `ip,volume` | `void` |
@@ -27,9 +28,12 @@ Alle object keys zijn `camelCase`. Fouten worden als Tauri-command errors terugg
 | `create_alarm` | `ip,input` | alarm id |
 | `update_alarm` | `ip,id,input` | `void` |
 | `delete_alarm` | `ip,id` | `void` |
+| `set_alarm_enabled` | `ip,alarm,enabled` | `void` |
 | `get_schedule` | `uuid` | `Schedule` |
 | `save_schedule` | `uuid,schedule` | `void` |
 | `cleanup_schedule` | `ip,uuid` | `void` |
 | `logo` | `url` | `{path,color}` |
 
 Types and typed invoke wrappers live in `src/lib/types.ts` and `src/lib/api.ts`.
+
+Alarminvoer gebruikt `CreateAlarmInput` met `startTime`, `duration`, `recurrence`, `enabled`, `roomUUID`, `streamUrl`, `stationName`, `volume` en optioneel `includeLinkedZones`. Cached speakers worden bewaard in `app_data_dir/speakers.json`.
