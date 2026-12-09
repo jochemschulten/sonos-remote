@@ -7,8 +7,10 @@
   let logo = $state<{ path: string; color: string } | null>(null);
   $effect(() => {
     let alive = true;
-    if (station.favicon)
-      api.logo(station.url).then((value) => {
+    logo = null;
+    const favicon = station.favicon;
+    if (favicon?.startsWith("http"))
+      api.logo(favicon).then((value) => {
         if (alive) logo = value;
       });
     return () => {
@@ -20,6 +22,7 @@
 
 <span
   class="logo"
+  class:has-img={!!logo?.path}
   style={`width:${size}px;height:${size}px;--logo-color:${color}`}
   aria-hidden="true"
 >
@@ -41,9 +44,13 @@
     font-weight: 700;
     overflow: hidden;
   }
+  /* Echte logo's op wit: veel favicons zijn transparant en verdwijnen op hun eigen kleur. */
+  .logo.has-img {
+    background: #fff;
+  }
   .logo img {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
   }
 </style>

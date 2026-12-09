@@ -51,6 +51,9 @@ pub fn dominant_color(image: &image::DynamicImage) -> Option<[u8; 3]> {
     (count > 0).then(|| total.map(|value| (value / count) as u8))
 }
 
+/// Smallest logo side in pixels worth showing instead of initials.
+const MIN_LOGO_SIDE: u32 = 48;
+
 pub async fn fetch(url: &str, cache_directory: &std::path::Path) -> Option<Logo> {
     let parsed = reqwest::Url::parse(url).ok()?;
     if !matches!(parsed.scheme(), "http" | "https") {
@@ -79,7 +82,12 @@ pub async fn fetch(url: &str, cache_directory: &std::path::Path) -> Option<Logo>
         return None;
     }
     let decoded = image::load_from_memory(&bytes).ok()?;
-    let color = accessible_color(dominant_color(&decoded)?);
+    // Een favicon van 16 px ziet er opgeschaald slechter uit dan de initialen.
+    if decoded.width().min(decoded.height()) < MIN_LOGO_SIDE {
+        return None;
+    }
+    // Zwart-witte logo's hebben geen kleur; dan valt de badge terug op de naamkleur.
+    let color = dominant_color(&decoded).map(accessible_color);
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     url.hash(&mut hasher);
     let extension = image::guess_format(&bytes)
@@ -95,7 +103,9 @@ pub async fn fetch(url: &str, cache_directory: &std::path::Path) -> Option<Logo>
     }
     Some(Logo {
         path: path.to_string_lossy().into_owned(),
-        color: format!("#{:02X}{:02X}{:02X}", color[0], color[1], color[2]),
+        color: color
+            .map(|rgb| format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]))
+            .unwrap_or_default(),
     })
 }
 
