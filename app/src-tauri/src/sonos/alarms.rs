@@ -225,6 +225,25 @@ mod tests {
             .contains("<dc:title>Schema · AccentFM</dc:title>"));
     }
     #[test]
+    fn preserves_sonos_day_recurrence_codes_when_parsing_and_serializing() {
+        let xml = "<CurrentAlarmList>&lt;Alarms&gt;&lt;Alarm ID=\"8\" StartTime=\"07:00:00\" Duration=\"01:00:00\" Recurrence=\"ON_135\" Enabled=\"1\"/&gt;&lt;/Alarms&gt;</CurrentAlarmList>";
+        let alarm = &parse_alarm_list(xml)[0];
+        assert_eq!(alarm.recurrence, "ON_135");
+        let input = CreateAlarmInput {
+            start_time: alarm.start_time.clone(),
+            duration: alarm.duration.clone(),
+            recurrence: alarm.recurrence.clone(),
+            enabled: true,
+            room_uuid: "RINCON_TEST".into(),
+            stream_url: "https://stream.test/radio".into(),
+            station_name: "Radio".into(),
+            volume: 20,
+            include_linked_zones: false,
+        };
+        assert!(build_alarm_body(&input, None, false).contains("<Recurrence>ON_135</Recurrence>"));
+    }
+
+    #[test]
     fn calculates_durations_across_midnight() {
         assert_eq!(times_to_duration("23:30", "01:15"), "01:45:00");
         assert_eq!(times_to_duration("07:00", "07:00"), "24:00:00");

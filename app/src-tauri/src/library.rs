@@ -141,8 +141,14 @@ mod tests {
         assert_eq!(list[11].is_own, Some(true));
         reorder_in(&connection, &["11".into(), "10".into(), "9".into()]).unwrap();
         assert_eq!(list_in(&connection).unwrap()[0].id, "11");
+        push_recent_in(&connection, "9", 20).unwrap();
         let recents = recent_in(&connection).unwrap();
         assert_eq!(recents.len(), 10);
+        assert_eq!(recents[0].id, "9");
+        assert_eq!(
+            recents.iter().filter(|station| station.id == "9").count(),
+            1
+        );
         remove_in(&connection, "2").unwrap();
         assert_eq!(list_in(&connection).unwrap().len(), 11);
     }
