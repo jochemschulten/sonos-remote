@@ -350,8 +350,19 @@
       display: none;
     }
   }
+  .filters {
+    position: relative;
+  }
+  .filter-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    width: 300px;
+    max-height: 360px;
+    box-sizing: border-box;
+    margin: 0;
+  }
   .results {
-    max-height: calc(100dvh - 300px);
-    overflow: auto;
+    overflow: visible;
   }
 </style>

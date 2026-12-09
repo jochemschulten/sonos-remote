@@ -65,7 +65,7 @@ const mockStations = [
     ),
   ),
 ];
-let mockFavorites = mockStations.slice(0, 8);
+let mockFavorites = [...mockStations.slice(0, 7), mockStations[7]];
 let mockRecent = [mockStations[0], mockStations[3]];
 let mockNowPlaying: NowPlaying = {
   state: "PLAYING",
@@ -284,16 +284,18 @@ export const api = {
           limit,
         }),
       () => {
-        const found = mockStations.filter(
-          (s) =>
-            (!country ||
-              s.countrycode.toUpperCase() === country.toUpperCase()) &&
-            (!tag || s.tags.toLowerCase().includes(tag.toLowerCase())) &&
-            (!query ||
-              `${s.name} ${s.tags}`
-                .toLowerCase()
-                .includes(query.toLowerCase())),
-        );
+        const found = mockStations
+          .filter((s) => !s.isOwn)
+          .filter(
+            (s) =>
+              (!country ||
+                s.countrycode.toUpperCase() === country.toUpperCase()) &&
+              (!tag || s.tags.toLowerCase().includes(tag.toLowerCase())) &&
+              (!query ||
+                `${s.name} ${s.tags}`
+                  .toLowerCase()
+                  .includes(query.toLowerCase())),
+          );
         return {
           stations: found.slice(offset, offset + limit),
           more: offset + limit < found.length,
@@ -358,7 +360,11 @@ export const api = {
   updateOwnStream: (station: Station) =>
     local(
       () => call<void>("update_own_stream", { station }),
-      () => {},
+      () => {
+        mockFavorites = mockFavorites.map((item) =>
+          item.id === station.id ? station : item,
+        );
+      },
     ),
   recent: () =>
     local(
