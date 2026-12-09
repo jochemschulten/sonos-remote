@@ -74,8 +74,23 @@ pub fn seed_if_needed_in(connection: &Connection) -> rusqlite::Result<()> {
     transaction.commit()
 }
 
+/// Gives catalogue stations in the user's list a logo URL when they lack one, such as the curated
+/// starter stations. Prefers the catalogue entry with the same stream, then the most played one
+/// with the same name and country. Own streams are left alone.
+pub fn fill_missing_favicons_in(connection: &Connection) -> rusqlite::Result<usize> {
+    connection.execute(
+        "UPDATE my_stations SET favicon=(SELECT favicon FROM (SELECT s.favicon, s.clickcount, s.url=my_stations.url AS same_stream FROM stations s WHERE s.favicon<>'' AND (s.url=my_stations.url OR (lower(s.name)=lower(my_stations.name) AND s.countrycode=my_stations.countrycode))) ORDER BY same_stream DESC, clickcount DESC LIMIT 1) WHERE is_own=0 AND COALESCE(favicon,'')=''",
+        [],
+    )
+}
+
+/// Seeds the starter stations once and fills in missing logo URLs from the catalogue.
 pub fn seed_if_needed() -> Result<(), String> {
-    crate::db::with(seed_if_needed_in).map_err(|error| error.to_string())
+    crate::db::with(|connection| {
+        seed_if_needed_in(connection)?;
+        fill_missing_favicons_in(connection).map(|_| ())
+    })
+    .map_err(|error| error.to_string())
 }
 
 pub fn my_stations() -> Result<Vec<Station>, String> {
@@ -162,6 +177,82 @@ pub fn push_recent(id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fills_missing_favicons_from_catalogue_but_not_own_streams() {
+        let connection = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&connection).unwrap();
+        let catalogue = [
+            (
+                "a",
+                "Qmusic",
+                "https://q.test/live",
+                "https://q.test/small.png",
+                5,
+            ),
+            (
+                "b",
+                "Qmusic",
+                "https://q.test/other",
+                "https://q.test/big.png",
+                90,
+            ),
+            (
+                "c",
+                "Radio X",
+                "https://x.test/live",
+                "https://x.test/logo.png",
+                1,
+            ),
+        ];
+        for (id, name, url, favicon, clicks) in catalogue {
+            connection
+                .execute(
+                    "INSERT INTO stations(id,name,url,countrycode,favicon,clickcount) VALUES(?1,?2,?3,'NL',?4,?5)",
+                    params![id, name, url, favicon, clicks],
+                )
+                .unwrap();
+        }
+        let mine = |id: &str, name: &str, url: &str| Station {
+            id: id.into(),
+            name: name.into(),
+            url: url.into(),
+            countrycode: "NL".into(),
+            ..Default::default()
+        };
+        add_in(
+            &connection,
+            &mine("1", "Qmusic", "https://q.test/live"),
+            false,
+        )
+        .unwrap();
+        add_in(
+            &connection,
+            &mine("2", "qmusic", "https://q.test/elsewhere"),
+            false,
+        )
+        .unwrap();
+        add_in(
+            &connection,
+            &mine("3", "Radio X", "https://x.test/live"),
+            true,
+        )
+        .unwrap();
+        fill_missing_favicons_in(&connection).unwrap();
+        let favicons: Vec<Option<String>> = list_in(&connection)
+            .unwrap()
+            .into_iter()
+            .map(|station| station.favicon)
+            .collect();
+        assert_eq!(
+            favicons,
+            vec![
+                Some("https://q.test/small.png".into()),
+                Some("https://q.test/big.png".into()),
+                None
+            ]
+        );
+    }
 
     #[test]
     fn favorites_order_removal_own_stream_and_recent_limit() {
