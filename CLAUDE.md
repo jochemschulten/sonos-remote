@@ -84,3 +84,9 @@ In `ios/App/App/Info.plist` toevoegen:
 ## Android extra
 
 `cleartext: true` staat aan in `capacitor.config.ts` — nodig voor HTTP naar lokaal IP.
+
+## Rust-versie (app/)
+
+De nieuwe fase 1 staat naast de bestaande Ionic-app in `app/`: Tauri 2, Rust, Svelte 5, Vite en TypeScript. Start met `cd app && npm run tauri dev`; Rust-tests met `cd app/src-tauri && cargo test`; frontend met `cd app && npm run build`. De kale debugpagina gebruikt de Tauri-commands uit `app/src/lib/api.ts`.
+
+Netwerkverkeer naar Sonos loopt vanuit Rust (geen browser-CORS). Alarmmetadata is genest XML: decodeer `&amp;` als laatste bij de buitenste lijst; metadata zelf kan nog gecodeerd zijn. Radio-URI's strippen `http(s)://` voor de prefix `x-rincon-mp3radio://`. Fase 1 laat de definitieve mockup-UI voor fase 2.
