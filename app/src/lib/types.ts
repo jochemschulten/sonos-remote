@@ -1,5 +1,6 @@
 export type Speaker={ip:string;name:string;room:string;modelName:string;uuid?:string};
 export type Station={id:string;name:string;url:string;country:string;countrycode:string;tags:string;favicon?:string;codec?:string;bitrate?:number;place?:string;votes?:number;clickcount?:number;isOwn?:boolean};
+export type SearchResult={stations:Station[];more:boolean};
 export type CatalogStatus={ready:boolean;count:number;updatedAt?:string};
 export type CatalogCountry={code:string;name:string;stationCount:number};
 export type CatalogTag={name:string;stationCount:number};
