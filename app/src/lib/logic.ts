@@ -1,7 +1,19 @@
 import type { Recurrence, Station } from './types';
 
 export const isMobileWidth = (width: number) => width < 900;
-export const stationInitials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((word) => [...word][0] ?? '').join('').toUpperCase();
+export function stationInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const hadNpo = /^npo$/i.test(words[0] ?? '');
+  const hadRadioAfterNpo = hadNpo && /^radio$/i.test(words[1] ?? '');
+  while (words.length > 1 && /^(npo|radio)$/i.test(words[0])) words.shift();
+  const numberIndex = words.findIndex(word => /\d/.test(word));
+  if (numberIndex >= 0) {
+    const number = words[numberIndex];
+    const prefix = numberIndex > 0 && number.length < 3 ? [...words[numberIndex - 1]][0] : hadRadioAfterNpo ? 'R' : '';
+    return `${prefix}${number}`.toUpperCase().slice(0, 4);
+  }
+  return words.slice(0, 2).map(word => [...word][0] ?? '').join('').toUpperCase().slice(0, 4);
+}
 export const tintColor = (hex: string, amount = 0.16) => {
   const value = hex.replace('#', '');
   if (!/^[\da-f]{6}$/i.test(value)) return '#242735';
@@ -23,7 +35,7 @@ export function daysToRecurrence(days: number[]): Recurrence {
   if (selected.length === 7) return 'DAILY';
   if (selected.join(',') === '1,2,3,4,5') return 'WEEKDAYS';
   if (selected.join(',') === '0,6') return 'WEEKENDS';
-  return 'ONCE';
+  return selected.length ? `ON_${selected.join('')}` : 'ONCE';
 }
 
 export const stepTime = (hour: number, minute: number, part: 'hour' | 'minute', direction: number) => {

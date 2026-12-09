@@ -1,7 +1,8 @@
 <script lang="ts">
  import type {ScheduleBlock,Station} from '../lib/types';import TimePicker from '../components/TimePicker.svelte';import VolumeSlider from '../components/VolumeSlider.svelte';
  let {block,stations,onchoose,onsave,ondelete}:{block:ScheduleBlock|null;stations:Station[];onchoose:()=>void;onsave:(b:ScheduleBlock)=>void;ondelete?:()=>void}=$props();
- let start=$state(block?.start??'07:00'),station=$state(stations.find(s=>s.url===block?.stationUrl)??null),volume=$state(block?.volume??24);
+ let start=$state('07:00'),station=$state<Station|null>(null),volume=$state(24);
+ $effect(()=>{start=block?.start??'07:00';station=stations.find(s=>s.url===block?.stationUrl)??null;volume=block?.volume??24});
  function save(){onsave({id:block?.id??`block-${Date.now()}`,start,stationUrl:station?.url??null,stationName:station?.name??'Stil',volume})}
 </script>
 <label class="field">Begintijd <TimePicker value={start} onchange={v=>start=v}/></label><div class="field">Zender<button class="select" onclick={onchoose}>{station?.name??'Stil'}　⌕</button></div><label class="field">Volume <VolumeSlider label="Volume" value={volume} onchange={v=>volume=v}/></label><div class="actions">{#if ondelete}<button class="delete" onclick={ondelete}>Verwijderen</button>{/if}<button class="save" onclick={save}>Opslaan</button></div>
