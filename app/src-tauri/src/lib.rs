@@ -1,8 +1,10 @@
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 
 pub mod catalog;
+pub mod curated;
 pub mod db;
 pub mod library;
 pub mod logo;
@@ -23,7 +25,6 @@ pub struct Speaker {
 #[derive(Default)]
 pub struct State {
     pub speakers: Mutex<Vec<Speaker>>,
-    pub db: Mutex<Option<rusqlite::Connection>>,
 }
 
 fn save_speakers(app: &tauri::AppHandle, speakers: &[Speaker]) -> Result<(), String> {
@@ -74,33 +75,93 @@ async fn discover(
 }
 
 #[tauri::command]
-fn catalog_status() -> serde_json::Value {
-    serde_json::json!({"ready":false,"count":0})
+fn catalog_status() -> Result<serde_json::Value, String> {
+    db::with(|connection| {
+        let count: i64 =
+            connection.query_row("SELECT count(*) FROM stations", [], |row| row.get(0))?;
+        let updated: Option<String> = connection
+            .query_row(
+                "SELECT value FROM kv WHERE key='catalog_updated'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(serde_json::json!({"ready":count>0,"count":count,"updatedAt":updated}))
+    })
+    .map_err(|error| error.to_string())
 }
 #[tauri::command]
-fn catalog_refresh() -> Result<(), String> {
+async fn catalog_refresh(app: tauri::AppHandle) -> Result<(), String> {
+    app.emit(
+        "catalog-updated",
+        serde_json::json!({"phase":"downloading"}),
+    )
+    .map_err(|error| error.to_string())?;
+    let stations = catalog::download().await?;
+    app.emit(
+        "catalog-updated",
+        serde_json::json!({"phase":"saving","count":stations.len()}),
+    )
+    .map_err(|error| error.to_string())?;
+    let count = stations.len();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    db::with(|connection| catalog::replace(connection, &stations, now))
+        .map_err(|error| error.to_string())?;
+    app.emit(
+        "catalog-updated",
+        serde_json::json!({"phase":"complete","count":count}),
+    )
+    .map_err(|error| error.to_string())?;
     Ok(())
 }
 #[tauri::command]
-fn search(
+async fn search(
     query: String,
     country: Option<String>,
     tag: Option<String>,
     sort: Option<String>,
-) -> Vec<catalog::Station> {
-    let _ = (country, tag, sort);
-    catalog::search(&query)
+    offset: Option<usize>,
+    limit: Option<usize>,
+) -> Result<Vec<catalog::Station>, String> {
+    catalog::search_with_fallback(catalog::SearchOptions {
+        query,
+        country,
+        tag,
+        sort,
+        offset: offset.unwrap_or(0),
+        limit: limit.unwrap_or(60),
+    })
+    .await
 }
 #[tauri::command]
-fn countries() -> Vec<String> {
-    vec![]
+fn countries() -> Result<Vec<serde_json::Value>, String> {
+    db::with(|connection| {
+        let mut statement = connection.prepare("SELECT countrycode,country,count(*) FROM stations WHERE countrycode<>'' GROUP BY countrycode,country ORDER BY count(*) DESC,country")?;
+        let rows = statement.query_map([], |row| Ok(serde_json::json!({"code":row.get::<_,String>(0)?,"name":row.get::<_,String>(1)?,"stationCount":row.get::<_,i64>(2)?})))?;
+        rows.collect()
+    }).map_err(|error| error.to_string())
 }
 #[tauri::command]
-fn tags() -> Vec<String> {
-    vec![]
+fn tags() -> Result<Vec<serde_json::Value>, String> {
+    db::with(|connection| {
+        let mut statement = connection.prepare("WITH RECURSIVE split(station_id,tag,remaining) AS (SELECT id,'',tags||',' FROM stations UNION ALL SELECT station_id,substr(remaining,1,instr(remaining,',')-1),substr(remaining,instr(remaining,',')+1) FROM split WHERE remaining<>'' ) SELECT lower(trim(tag)),count(DISTINCT station_id) FROM split WHERE trim(tag)<>'' GROUP BY lower(trim(tag)) ORDER BY count(DISTINCT station_id) DESC,lower(trim(tag)) LIMIT 200")?;
+        let rows = statement.query_map([], |row| Ok(serde_json::json!({"name":row.get::<_,String>(0)?,"stationCount":row.get::<_,i64>(1)?})))?;
+        rows.collect()
+    }).map_err(|error| error.to_string())
 }
 #[tauri::command]
-async fn play_station(ip: String, url: String, title: String) -> Result<(), String> {
+async fn play_station(
+    ip: String,
+    url: String,
+    title: String,
+    station_id: Option<String>,
+) -> Result<(), String> {
+    if let Some(id) = station_id {
+        library::push_recent(&id)?;
+    }
     sonos::soap::play_radio(&ip, &url, &title).await
 }
 #[tauri::command]
@@ -183,16 +244,16 @@ fn check_stream(url: String) -> Result<streamcheck::StreamInfo, String> {
     tauri::async_runtime::block_on(streamcheck::check(&url))
 }
 #[tauri::command]
-fn my_stations() -> Vec<catalog::Station> {
+fn my_stations() -> Result<Vec<catalog::Station>, String> {
     library::my_stations()
 }
 #[tauri::command]
-fn recent() -> Vec<catalog::Station> {
+fn recent() -> Result<Vec<catalog::Station>, String> {
     library::recent()
 }
 #[tauri::command]
 fn add_favorite(station: catalog::Station) -> Result<(), String> {
-    library::add(station)
+    library::add(station, false)
 }
 #[tauri::command]
 fn remove_favorite(id: String) -> Result<(), String> {
@@ -200,15 +261,15 @@ fn remove_favorite(id: String) -> Result<(), String> {
 }
 #[tauri::command]
 fn reorder_my_stations(ids: Vec<String>) -> Result<(), String> {
-    library::reorder(ids)
+    library::reorder(&ids)
 }
 #[tauri::command]
 fn add_own_stream(station: catalog::Station) -> Result<(), String> {
-    library::add(station)
+    library::add(station, true)
 }
 #[tauri::command]
 fn update_own_stream(station: catalog::Station) -> Result<(), String> {
-    library::add(station)
+    library::add(station, true)
 }
 #[tauri::command]
 fn get_schedule(_uuid: String) -> schedule::Schedule {
@@ -224,20 +285,85 @@ fn cleanup_schedule(ip: String, uuid: String) -> Result<(), String> {
     Ok(())
 }
 #[tauri::command]
-fn logo(url: String) -> Result<logo::Logo, String> {
-    tauri::async_runtime::block_on(logo::fetch(&url))
+async fn logo(app: tauri::AppHandle, url: String) -> Option<logo::Logo> {
+    let directory = app.path().app_cache_dir().ok()?;
+    let cache_key = format!("logo:{url}");
+    if let Ok(Some(cached)) = db::with(|connection| {
+        connection
+            .query_row("SELECT value FROM kv WHERE key=?1", [&cache_key], |row| {
+                row.get::<_, String>(0)
+            })
+            .optional()
+    }) {
+        if let Ok(result) = serde_json::from_str::<logo::Logo>(&cached) {
+            if std::path::Path::new(&result.path).is_file() {
+                return Some(result);
+            }
+        }
+    }
+    let result = logo::fetch(&url, &directory).await?;
+    let serialized = serde_json::to_string(&result).ok()?;
+    let _ = db::with(|connection| {
+        connection.execute("INSERT INTO kv(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", rusqlite::params![cache_key, serialized])
+    });
+    Some(result)
 }
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(State::default())
         .setup(|app| {
+            let directory = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&directory)?;
+            db::initialize(&directory.join("sonoradio.sqlite3"))?;
             let cached = load_speakers(app.handle());
             if let Some(state) = Some(app.state::<State>()) {
                 if let Ok(mut speakers) = state.speakers.lock() {
                     *speakers = cached;
                 }
             }
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let stale = db::with(|connection| {
+                    let count: i64 =
+                        connection
+                            .query_row("SELECT count(*) FROM stations", [], |row| row.get(0))?;
+                    let updated: Option<String> = connection
+                        .query_row(
+                            "SELECT value FROM kv WHERE key='catalog_updated'",
+                            [],
+                            |row| row.get(0),
+                        )
+                        .optional()?;
+                    let timestamp = updated
+                        .and_then(|value| value.parse::<i64>().ok())
+                        .unwrap_or(0);
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs() as i64;
+                    Ok(count == 0 || timestamp < now - 7 * 24 * 60 * 60)
+                })
+                .unwrap_or(true);
+                if stale {
+                    let _ = handle.emit(
+                        "catalog-updated",
+                        serde_json::json!({"phase":"downloading"}),
+                    );
+                    if let Ok(stations) = catalog::download().await {
+                        let count = stations.len();
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_secs() as i64;
+                        let _ = db::with(|connection| catalog::replace(connection, &stations, now));
+                        let _ = handle.emit(
+                            "catalog-updated",
+                            serde_json::json!({"phase":"complete","count":count}),
+                        );
+                    }
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

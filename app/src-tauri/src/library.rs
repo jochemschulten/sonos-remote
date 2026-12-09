@@ -1,38 +1,149 @@
+//! Persistent combined favourites and user supplied streams.
+
 use crate::catalog::Station;
-pub fn seed() -> Vec<Station> {
-    vec![
-        Station {
-            id: "bnr".into(),
-            name: "BNR Nieuwsradio".into(),
-            url: "https://stream.bnr.nl/bnr_mp3_128_03".into(),
-            country: "Netherlands".into(),
-            countrycode: "NL".into(),
-            tags: "news".into(),
-            ..Default::default()
-        },
-        Station {
-            id: "fip".into(),
-            name: "FIP".into(),
-            url: "https://icecast.radiofrance.fr/fip-midfi.mp3".into(),
-            country: "France".into(),
-            countrycode: "FR".into(),
-            tags: "jazz".into(),
-            ..Default::default()
-        },
-    ]
+use rusqlite::{params, Connection};
+
+fn decode(row: &rusqlite::Row<'_>) -> rusqlite::Result<Station> {
+    Ok(Station {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        url: row.get(2)?,
+        country: row.get(3)?,
+        countrycode: row.get(4)?,
+        tags: row.get(5)?,
+        favicon: row.get(6)?,
+        codec: row.get(7)?,
+        bitrate: row.get(8)?,
+        is_own: Some(row.get::<_, i64>(9)? != 0),
+        ..Default::default()
+    })
 }
-pub fn my_stations() -> Vec<Station> {
-    vec![]
+
+pub fn list_in(connection: &Connection) -> rusqlite::Result<Vec<Station>> {
+    let mut statement = connection.prepare("SELECT id,name,url,country,countrycode,tags,favicon,codec,bitrate,is_own FROM my_stations ORDER BY position,id")?;
+    let rows = statement.query_map([], decode)?;
+    rows.collect()
 }
-pub fn recent() -> Vec<Station> {
-    vec![]
+
+pub fn recent_in(connection: &Connection) -> rusqlite::Result<Vec<Station>> {
+    let mut statement = connection.prepare("SELECT s.id,s.name,s.url,s.country,s.countrycode,s.tags,s.favicon,s.codec,s.bitrate,0 FROM recent r JOIN (SELECT id,name,url,country,countrycode,tags,favicon,codec,bitrate FROM stations UNION ALL SELECT id,name,url,country,countrycode,tags,favicon,codec,bitrate FROM my_stations WHERE id NOT IN (SELECT id FROM stations)) s ON s.id=r.id ORDER BY r.played_at DESC LIMIT 10")?;
+    let rows = statement.query_map([], decode)?;
+    rows.collect()
 }
-pub fn add(_: Station) -> Result<(), String> {
+
+pub fn my_stations() -> Result<Vec<Station>, String> {
+    crate::db::with(list_in).map_err(|error| error.to_string())
+}
+pub fn recent() -> Result<Vec<Station>, String> {
+    crate::db::with(recent_in).map_err(|error| error.to_string())
+}
+
+/// Add a catalogue station to the combined list, or insert a user-owned stream.
+pub fn add_in(connection: &Connection, station: &Station, own: bool) -> rusqlite::Result<()> {
+    let position: i64 = connection.query_row(
+        "SELECT COALESCE(MAX(position)+1,0) FROM my_stations",
+        [],
+        |row| row.get(0),
+    )?;
+    connection.execute("INSERT INTO my_stations(id,position,is_own,name,url,country,countrycode,tags,favicon,codec,bitrate) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) ON CONFLICT(id) DO UPDATE SET name=excluded.name,url=excluded.url,country=excluded.country,countrycode=excluded.countrycode,tags=excluded.tags,favicon=excluded.favicon,codec=excluded.codec,bitrate=excluded.bitrate,is_own=excluded.is_own", params![station.id,position,own as i64,station.name,station.url,station.country,station.countrycode,station.tags,station.favicon,station.codec,station.bitrate])?;
     Ok(())
 }
-pub fn remove(_: &str) -> Result<(), String> {
+
+pub fn add(station: Station, own: bool) -> Result<(), String> {
+    crate::db::with(|connection| add_in(connection, &station, own))
+        .map_err(|error| error.to_string())
+}
+
+pub fn remove_in(connection: &Connection, id: &str) -> rusqlite::Result<()> {
+    connection.execute("DELETE FROM my_stations WHERE id=?1", [id])?;
     Ok(())
 }
-pub fn reorder(_: Vec<String>) -> Result<(), String> {
+
+pub fn remove(id: &str) -> Result<(), String> {
+    crate::db::with(|connection| remove_in(connection, id)).map_err(|error| error.to_string())
+}
+
+pub fn reorder_in(connection: &Connection, ids: &[String]) -> rusqlite::Result<()> {
+    let transaction = connection.unchecked_transaction()?;
+    let mut statement = transaction.prepare("SELECT id FROM my_stations ORDER BY position,id")?;
+    let existing = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(statement);
+    let mut ordered = Vec::with_capacity(existing.len());
+    for id in ids.iter().chain(existing.iter()) {
+        if existing.contains(id) && !ordered.contains(id) {
+            ordered.push(id.clone());
+        }
+    }
+    for (position, id) in ordered.iter().enumerate() {
+        transaction.execute(
+            "UPDATE my_stations SET position=?1 WHERE id=?2",
+            params![-(position as i64) - 1, id],
+        )?;
+    }
+    for (position, id) in ordered.iter().enumerate() {
+        transaction.execute(
+            "UPDATE my_stations SET position=?1 WHERE id=?2",
+            params![position as i64, id],
+        )?;
+    }
+    transaction.commit()
+}
+
+pub fn reorder(ids: &[String]) -> Result<(), String> {
+    crate::db::with(|connection| reorder_in(connection, ids)).map_err(|error| error.to_string())
+}
+
+pub fn push_recent_in(connection: &Connection, id: &str, played_at: i64) -> rusqlite::Result<()> {
+    connection.execute("INSERT INTO recent(id,played_at) VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET played_at=excluded.played_at", params![id,played_at])?;
+    connection.execute("DELETE FROM recent WHERE id NOT IN (SELECT id FROM recent ORDER BY played_at DESC LIMIT 10)", [])?;
     Ok(())
+}
+
+pub fn push_recent(id: &str) -> Result<(), String> {
+    crate::db::with(|connection| {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        push_recent_in(connection, id, now)
+    })
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn favorites_order_removal_own_stream_and_recent_limit() {
+        let connection = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&connection).unwrap();
+        for index in 0..12 {
+            let station = Station {
+                id: index.to_string(),
+                name: format!("Station {index}"),
+                url: format!("https://example.test/{index}"),
+                ..Default::default()
+            };
+            add_in(&connection, &station, index == 11).unwrap();
+            connection
+                .execute(
+                    "INSERT INTO stations(id,name,url) VALUES(?1,?2,?3)",
+                    params![station.id, station.name, station.url],
+                )
+                .unwrap();
+            push_recent_in(&connection, &station.id, index).unwrap();
+        }
+        let list = list_in(&connection).unwrap();
+        assert_eq!(list.len(), 12);
+        assert_eq!(list[11].is_own, Some(true));
+        reorder_in(&connection, &["11".into(), "10".into(), "9".into()]).unwrap();
+        assert_eq!(list_in(&connection).unwrap()[0].id, "11");
+        let recents = recent_in(&connection).unwrap();
+        assert_eq!(recents.len(), 10);
+        remove_in(&connection, "2").unwrap();
+        assert_eq!(list_in(&connection).unwrap().len(), 11);
+    }
 }

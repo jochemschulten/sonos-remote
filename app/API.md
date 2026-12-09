@@ -7,7 +7,7 @@ Alle object keys zijn `camelCase`. Fouten worden als Tauri-command errors terugg
 | `discover` | geen | `Speaker[]` |
 | `speakers` | geen | `Speaker[]` |
 | `groups` | `ip` | `ZoneGroup[]` |
-| `play_station` | `ip,url,title` | `void` |
+| `play_station` | `ip,url,title,stationId?` | `void` |
 | `stop` / `pause` | `ip` | `void` |
 | `get_transport_state` | `ip` | `string` |
 | `now_playing` | `ip` | `NowPlaying` |
@@ -17,8 +17,9 @@ Alle object keys zijn `camelCase`. Fouten worden als Tauri-command errors terugg
 | `leave` | `ip` | `void` |
 | `catalog_status` | geen | status object |
 | `catalog_refresh` | geen | `void` |
-| `search` | `query,country?,tag?,sort?` | `Station[]` |
-| `countries` / `tags` | geen | `string[]` |
+| `search` | `query,country?,tag?,sort?,offset?,limit?` | `Station[]` |
+| `countries` | geen | `{code,name,stationCount}[]` |
+| `tags` | geen | `{name,stationCount}[]` |
 | `my_stations` / `recent` | geen | `Station[]` |
 | `add_favorite` / `add_own_stream` / `update_own_stream` | `station` | `void` |
 | `remove_favorite` | `id` | `void` |
@@ -32,7 +33,9 @@ Alle object keys zijn `camelCase`. Fouten worden als Tauri-command errors terugg
 | `get_schedule` | `uuid` | `Schedule` |
 | `save_schedule` | `uuid,schedule` | `void` |
 | `cleanup_schedule` | `ip,uuid` | `void` |
-| `logo` | `url` | `{path,color}` |
+| `logo` | `url` | `{path,color}` of `null` |
+
+`catalog_status` geeft `{ready,count,updatedAt?}` terug. `catalog_refresh` zendt `catalog-updated` met `{phase,count?}` uit. `Station` bevat optioneel `place`, `votes`, `clickcount` en `isOwn`. `check_stream` retourneert `StreamInfo` met `url`, `contentType`, optioneel `bitrate` en `codec`.
 
 Types and typed invoke wrappers live in `src/lib/types.ts` and `src/lib/api.ts`.
 
