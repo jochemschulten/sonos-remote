@@ -204,11 +204,24 @@ pub async fn download() -> Result<Vec<Station>, String> {
 /// Download the complete radio-browser country list from the active mirror set.
 pub async fn download_countries() -> Result<Vec<Value>, String> {
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(90))
         .gzip(true)
         .build()
         .map_err(|error| error.to_string())?;
-    let preferred = active_mirror();
+    let mut probes = tokio::task::JoinSet::new();
+    let preferred_probe = active_mirror();
+    for mirror in MIRRORS {
+        probes.spawn(async move { probe_mirror(mirror).await.map(|()| mirror) });
+    }
+    let winner = loop {
+        match probes.join_next().await {
+            Some(Ok(Ok(mirror))) => break Some(mirror),
+            Some(_) => continue,
+            None => break None,
+        }
+    };
+    probes.abort_all();
+    let preferred = winner.or(preferred_probe);
     let mirrors = preferred.into_iter().chain(
         MIRRORS
             .into_iter()
@@ -268,7 +281,7 @@ pub fn replace(connection: &Connection, stations: &[Station], now: i64) -> rusql
     let transaction = connection.unchecked_transaction()?;
     transaction.execute("DELETE FROM stations", [])?;
     {
-        let mut statement = transaction.prepare("INSERT INTO stations(id,name,url,country,countrycode,tags,place,favicon,codec,bitrate,clickcount,votes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")?;
+        let mut statement = transaction.prepare("INSERT INTO stations(id,name,url,country,countrycode,tags,place,favicon,codec,bitrate,clickcount,votes,homepage) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
         for station in stations {
             statement.execute(params![
                 station.id,
@@ -282,7 +295,8 @@ pub fn replace(connection: &Connection, stations: &[Station], now: i64) -> rusql
                 station.codec,
                 station.bitrate,
                 station.clickcount.unwrap_or_default(),
-                station.votes.unwrap_or_default()
+                station.votes.unwrap_or_default(),
+                station.homepage
             ])?;
         }
     }
@@ -302,7 +316,7 @@ fn row_station(row: &rusqlite::Row<'_>) -> rusqlite::Result<Station> {
         codec: row.get(7)?,
         bitrate: row.get(8)?,
         place: row.get(9)?,
-        homepage: None,
+        homepage: row.get(12)?,
         votes: Some(row.get(10)?),
         clickcount: Some(row.get(11)?),
         is_own: None,
@@ -330,9 +344,9 @@ pub fn search_in(
         "s.clickcount DESC,s.votes DESC,s.name COLLATE NOCASE"
     };
     let sql = if options.query.trim().is_empty() {
-        format!("SELECT s.id,s.name,s.url,s.country,s.countrycode,s.tags,s.favicon,s.codec,s.bitrate,s.place,s.votes,s.clickcount FROM stations s WHERE (?1='' OR s.countrycode=?1) AND (?2='' OR (' '||lower(s.tags)||' ') LIKE (' %'||lower(?2)||'%')) ORDER BY {order} LIMIT ?3 OFFSET ?4")
+        format!("SELECT s.id,s.name,s.url,s.country,s.countrycode,s.tags,s.favicon,s.codec,s.bitrate,s.place,s.votes,s.clickcount,s.homepage FROM stations s WHERE (?1='' OR s.countrycode=?1) AND (?2='' OR (' '||lower(s.tags)||' ') LIKE (' %'||lower(?2)||'%')) ORDER BY {order} LIMIT ?3 OFFSET ?4")
     } else {
-        format!("SELECT s.id,s.name,s.url,s.country,s.countrycode,s.tags,s.favicon,s.codec,s.bitrate,s.place,s.votes,s.clickcount FROM stations_fts JOIN stations s ON s.rowid=stations_fts.rowid WHERE stations_fts MATCH ?1 AND (?2='' OR s.countrycode=?2) AND (?3='' OR (' '||lower(s.tags)||' ') LIKE (' %'||lower(?3)||'%')) ORDER BY {order} LIMIT ?4 OFFSET ?5")
+        format!("SELECT s.id,s.name,s.url,s.country,s.countrycode,s.tags,s.favicon,s.codec,s.bitrate,s.place,s.votes,s.clickcount,s.homepage FROM stations_fts JOIN stations s ON s.rowid=stations_fts.rowid WHERE stations_fts MATCH ?1 AND (?2='' OR s.countrycode=?2) AND (?3='' OR (' '||lower(s.tags)||' ') LIKE (' %'||lower(?3)||'%')) ORDER BY {order} LIMIT ?4 OFFSET ?5")
     };
     let mut statement = connection.prepare(&sql)?;
     let rows = if options.query.trim().is_empty() {

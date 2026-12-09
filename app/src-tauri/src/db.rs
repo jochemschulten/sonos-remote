@@ -30,6 +30,9 @@ pub fn migrate(connection: &Connection) -> Result<()> {
             CREATE TABLE kv(key TEXT PRIMARY KEY,value TEXT NOT NULL);
             PRAGMA user_version=1; COMMIT;")?;
     }
+    if version < 2 {
+        connection.execute_batch("BEGIN IMMEDIATE; ALTER TABLE stations ADD COLUMN homepage TEXT; PRAGMA user_version=2; COMMIT;")?;
+    }
     Ok(())
 }
 
@@ -59,5 +62,31 @@ mod tests {
         migrate(&connection).unwrap();
         let count: i64 = connection.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('stations','stations_fts','my_stations','recent','schedules','kv')", [], |row| row.get(0)).unwrap();
         assert_eq!(count, 6);
+    }
+
+    #[test]
+    fn migration_adds_homepage_to_an_existing_catalogue() {
+        let connection = Connection::open_in_memory().unwrap();
+        migrate(&connection).unwrap();
+        connection.execute("INSERT INTO stations(id,name,url) VALUES('station-1','Radio','https://stream.test')", []).unwrap();
+        connection
+            .execute_batch("ALTER TABLE stations DROP COLUMN homepage; PRAGMA user_version=1;")
+            .unwrap();
+
+        migrate(&connection).unwrap();
+        connection
+            .execute(
+                "UPDATE stations SET homepage='https://radio.test' WHERE id='station-1'",
+                [],
+            )
+            .unwrap();
+        let homepage: String = connection
+            .query_row(
+                "SELECT homepage FROM stations WHERE id='station-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(homepage, "https://radio.test");
     }
 }
