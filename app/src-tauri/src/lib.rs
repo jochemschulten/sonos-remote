@@ -272,17 +272,94 @@ fn update_own_stream(station: catalog::Station) -> Result<(), String> {
     library::add(station, true)
 }
 #[tauri::command]
-fn get_schedule(_uuid: String) -> schedule::Schedule {
-    schedule::Schedule::default()
+async fn get_schedule(room_uuid: String, ip: String) -> Result<serde_json::Value, String> {
+    let stored: Option<String> = db::with(|connection| {
+        connection
+            .query_row(
+                "SELECT json FROM schedules WHERE room_uuid=?1",
+                [&room_uuid],
+                |row| row.get(0),
+            )
+            .optional()
+    })
+    .map_err(|error| error.to_string())?;
+    if let Some(json) = stored {
+        let value: serde_json::Value =
+            serde_json::from_str(&json).map_err(|error| error.to_string())?;
+        return Ok(value);
+    }
+    let alarms = sonos::alarms::list_alarms(&ip).await?;
+    let (schedule, links) = schedule::schedule_from_alarms(&alarms);
+    Ok(serde_json::json!({"enabled":schedule.enabled,"blocks":schedule.blocks,"links":links}))
 }
 #[tauri::command]
-fn save_schedule(_uuid: String, _schedule: schedule::Schedule) -> Result<(), String> {
-    Ok(())
+async fn save_schedule(
+    room_uuid: String,
+    ip: String,
+    schedule: schedule::Schedule,
+) -> Result<(), String> {
+    let (compiled, errors) = schedule::compile_schedule(&schedule.blocks);
+    if !errors.is_empty() {
+        return Err(errors.join(" "));
+    }
+    let stored: Option<String> = db::with(|connection| {
+        connection
+            .query_row(
+                "SELECT json FROM schedules WHERE room_uuid=?1",
+                [&room_uuid],
+                |row| row.get(0),
+            )
+            .optional()
+    })
+    .map_err(|error| error.to_string())?;
+    let previous: serde_json::Value = stored
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(|error| error.to_string())?
+        .unwrap_or_default();
+    let links: schedule::AlarmLinks =
+        serde_json::from_value(previous.get("links").cloned().unwrap_or_default())
+            .map_err(|error| error.to_string())?;
+    let mut api = schedule::SonosAlarmApi::new(ip);
+    let next_links = if schedule.enabled {
+        schedule::apply_plan(&mut api, &compiled, &links, &room_uuid).await?
+    } else {
+        schedule::disable_schedule(&mut api, &links).await?;
+        links
+    };
+    let json =
+        serde_json::json!({"enabled":schedule.enabled,"blocks":schedule.blocks,"links":next_links})
+            .to_string();
+    db::with(|connection| connection.execute("INSERT INTO schedules(room_uuid,json) VALUES(?1,?2) ON CONFLICT(room_uuid) DO UPDATE SET json=excluded.json", rusqlite::params![room_uuid,json]).map(|_| ())).map_err(|error| error.to_string())
 }
 #[tauri::command]
-fn cleanup_schedule(ip: String, uuid: String) -> Result<(), String> {
-    let _ = (ip, uuid);
-    Ok(())
+async fn cleanup_schedule(ip: String, room_uuid: String) -> Result<(), String> {
+    let stored: Option<String> = db::with(|connection| {
+        connection
+            .query_row(
+                "SELECT json FROM schedules WHERE room_uuid=?1",
+                [&room_uuid],
+                |row| row.get(0),
+            )
+            .optional()
+    })
+    .map_err(|error| error.to_string())?;
+    if let Some(json) = stored {
+        let value: serde_json::Value =
+            serde_json::from_str(&json).map_err(|error| error.to_string())?;
+        let links: schedule::AlarmLinks =
+            serde_json::from_value(value.get("links").cloned().unwrap_or_default())
+                .map_err(|error| error.to_string())?;
+        let mut api = schedule::SonosAlarmApi::new(ip);
+        schedule::remove_schedule(&mut api, &links).await?;
+    }
+    db::with(|connection| {
+        connection
+            .execute("DELETE FROM schedules WHERE room_uuid=?1", [&room_uuid])
+            .map(|_| ())
+    })
+    .map_err(|error| error.to_string())
 }
 #[tauri::command]
 async fn logo(app: tauri::AppHandle, url: String) -> Option<logo::Logo> {

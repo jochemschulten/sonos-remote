@@ -30,9 +30,9 @@ Alle object keys zijn `camelCase`. Fouten worden als Tauri-command errors terugg
 | `update_alarm` | `ip,id,input` | `void` |
 | `delete_alarm` | `ip,id` | `void` |
 | `set_alarm_enabled` | `ip,alarm,enabled` | `void` |
-| `get_schedule` | `uuid` | `Schedule` |
-| `save_schedule` | `uuid,schedule` | `void` |
-| `cleanup_schedule` | `ip,uuid` | `void` |
+| `get_schedule` | `roomUuid,ip` | `Schedule` met `links` (op speaker gereconstrueerd als lokaal ontbreekt) |
+| `save_schedule` | `roomUuid,ip,schedule` | `void` (compileert en synchroniseert Sonos-wekkers) |
+| `cleanup_schedule` | `ip,roomUuid` | `void` (verwijdert gekoppelde schemawekkers en lokale opslag) |
 | `logo` | `url` | `{path,color}` of `null` |
 
 `catalog_status` geeft `{ready,count,updatedAt?}` terug. `catalog_refresh` zendt `catalog-updated` met `{phase,count?}` uit. `Station` bevat optioneel `place`, `votes`, `clickcount` en `isOwn`. `check_stream` retourneert `StreamInfo` met `url`, `contentType`, optioneel `bitrate` en `codec`.
