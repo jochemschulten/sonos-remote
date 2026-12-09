@@ -32,7 +32,7 @@ async fn fetch_records(
     mirror: &'static str,
 ) -> Result<Vec<Value>, String> {
     let response = client
-        .get(format!("{mirror}/json/stations?hidebroken=true"))
+        .get(format!("{mirror}/json/stations/search?hidebroken=true&order=clickcount&reverse=true&limit=10000"))
         .send()
         .await
         .map_err(|error| error.to_string())?
@@ -41,6 +41,22 @@ async fn fetch_records(
     response
         .json::<Vec<Value>>()
         .await
+        .map_err(|error| error.to_string())
+}
+
+/// Probe a mirror with a lightweight request before starting the large download.
+async fn probe_mirror(mirror: &'static str) -> Result<(), String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .map_err(|error| error.to_string())?;
+    client
+        .get(format!("{mirror}/json/stats"))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?
+        .error_for_status()
+        .map(|_| ())
         .map_err(|error| error.to_string())
 }
 
@@ -70,6 +86,14 @@ pub struct SearchOptions {
     pub sort: Option<String>,
     pub offset: usize,
     pub limit: usize,
+}
+
+/// A page of catalog results and whether another page may be available.
+#[derive(Clone, Serialize, Deserialize, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult {
+    pub stations: Vec<Station>,
+    pub more: bool,
 }
 
 /// Match the set of directly playable Sonos formats supported by the app.
@@ -126,44 +150,49 @@ fn map_station(raw: &Value) -> Option<Station> {
 
 /// Race all known API mirrors and return the first valid full station list.
 pub async fn download() -> Result<Vec<Station>, String> {
+    let mut candidates = Vec::new();
+    if let Some(mirror) = active_mirror() {
+        if probe_mirror(mirror).await.is_ok() {
+            candidates.push(mirror);
+        } else {
+            remember_mirror(None);
+        }
+    }
+    let mut probes = tokio::task::JoinSet::new();
+    for mirror in MIRRORS {
+        if !candidates.contains(&mirror) {
+            probes.spawn(async move { probe_mirror(mirror).await.map(|()| mirror) });
+        }
+    }
+    while let Some(result) = probes.join_next().await {
+        if let Ok(Ok(mirror)) = result {
+            candidates.push(mirror);
+        }
+    }
+    if candidates.is_empty() {
+        return Err("Radio-browser mirrors zijn onbereikbaar".to_owned());
+    }
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(90))
         .gzip(true)
         .build()
         .map_err(|e| e.to_string())?;
-    if let Some(mirror) = active_mirror() {
-        if let Ok(records) = fetch_records(&client, mirror).await {
-            let mut seen = std::collections::HashSet::new();
-            return Ok(records
-                .iter()
-                .filter_map(map_station)
-                .filter(|station| seen.insert(station.url.clone()))
-                .collect());
-        }
-        remember_mirror(None);
-    }
-    let mut tasks = tokio::task::JoinSet::new();
-    for mirror in MIRRORS {
-        let client = client.clone();
-        tasks.spawn(async move {
-            fetch_records(&client, mirror)
-                .await
-                .map(|records| (mirror, records))
-        });
-    }
-    while let Some(result) = tasks.join_next().await {
-        if let Ok(Ok((mirror, records))) = result {
-            tasks.abort_all();
-            remember_mirror(Some(mirror));
-            let mut seen = std::collections::HashSet::new();
-            return Ok(records
-                .iter()
-                .filter_map(map_station)
-                .filter(|station| seen.insert(station.url.clone()))
-                .collect());
+    for mirror in candidates {
+        match fetch_records(&client, mirror).await {
+            Ok(records) => {
+                remember_mirror(Some(mirror));
+                let mut seen = std::collections::HashSet::new();
+                return Ok(records
+                    .iter()
+                    .filter_map(map_station)
+                    .filter(|station| seen.insert(station.url.clone()))
+                    .collect());
+            }
+            Err(_) => continue,
         }
     }
-    Err("Radio-browser mirrors zijn onbereikbaar".into())
+    remember_mirror(None);
+    Err("Radio-browser spiegels reageerden op de probe maar de catalogusdownload mislukte".into())
 }
 
 /// Replace the catalogue atomically, including metadata used for freshness checks.
@@ -257,7 +286,7 @@ pub async fn refresh() -> Result<Vec<Station>, String> {
 }
 
 /// Use bundled stations while the local index is empty, with live search for typed queries.
-pub async fn search_with_fallback(options: SearchOptions) -> Result<Vec<Station>, String> {
+pub async fn search_with_fallback(options: SearchOptions) -> Result<SearchResult, String> {
     let count = crate::db::with(|connection| {
         connection.query_row("SELECT count(*) FROM stations", [], |row| {
             row.get::<_, i64>(0)
@@ -265,10 +294,23 @@ pub async fn search_with_fallback(options: SearchOptions) -> Result<Vec<Station>
     })
     .map_err(|error| error.to_string())?;
     if count > 0 {
-        return search(&options);
+        let local = search(&options)?;
+        if options.query.trim().is_empty() {
+            return Ok(SearchResult {
+                more: local.len() == options.limit.clamp(1, 200),
+                stations: local,
+            });
+        }
+        let live = live_search(&options).await?;
+        return Ok(merge_search(local, live, options.limit));
     }
     if !options.query.trim().is_empty() {
-        return live_search(&options).await;
+        let live = live_search(&options).await?;
+        let more = live.len() > options.limit.clamp(1, 200);
+        return Ok(SearchResult {
+            stations: live.into_iter().take(options.limit.clamp(1, 200)).collect(),
+            more,
+        });
     }
     let query = options.query.to_lowercase();
     let mut stations = crate::curated::stations()
@@ -289,7 +331,37 @@ pub async fn search_with_fallback(options: SearchOptions) -> Result<Vec<Station>
     stations.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
     let start = options.offset.min(stations.len());
     let end = (start + options.limit.clamp(1, 200)).min(stations.len());
-    Ok(stations[start..end].to_vec())
+    let more = end < stations.len();
+    Ok(SearchResult {
+        stations: stations[start..end].to_vec(),
+        more,
+    })
+}
+
+fn merge_search(local: Vec<Station>, live: Vec<Station>, limit: usize) -> SearchResult {
+    let page_size = limit.clamp(1, 200);
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut seen_urls = std::collections::HashSet::new();
+    let mut stations = Vec::new();
+    for station in local {
+        if seen_ids.insert(station.id.clone()) && seen_urls.insert(station.url.clone()) {
+            stations.push(station);
+        }
+    }
+    let mut live_added = 0;
+    let mut more = false;
+    for station in live {
+        if !seen_ids.insert(station.id.clone()) || !seen_urls.insert(station.url.clone()) {
+            continue;
+        }
+        live_added += 1;
+        if live_added > page_size {
+            more = true;
+            break;
+        }
+        stations.push(station);
+    }
+    SearchResult { stations, more }
 }
 
 async fn live_search(options: &SearchOptions) -> Result<Vec<Station>, String> {
@@ -298,7 +370,7 @@ async fn live_search(options: &SearchOptions) -> Result<Vec<Station>, String> {
         .gzip(true)
         .build()
         .map_err(|error| error.to_string())?;
-    let limit = options.limit.clamp(1, 200);
+    let limit = options.limit.clamp(1, 200).saturating_add(1);
     let order = if options.sort.as_deref() == Some("name") {
         "name"
     } else {
@@ -322,7 +394,9 @@ async fn live_search(options: &SearchOptions) -> Result<Vec<Station>, String> {
                     .append_pair("reverse", if order == "votes" { "true" } else { "false" })
                     .append_pair("limit", &limit.to_string())
                     .append_pair("offset", &offset.to_string())
-                    .append_pair("name", &query);
+                    .append_pair("name", &query)
+                    .append_pair("codec", "MP3,AAC,AAC+,AACP")
+                    .append_pair("hls", "false");
                 if let Some(country) = country {
                     pairs.append_pair("countrycode", &country);
                 }
@@ -368,6 +442,33 @@ mod tests {
         assert!(!acceptable("OGG", false, true));
         assert!(!acceptable("MP3", true, true));
         assert!(!acceptable("MP3", false, false));
+    }
+
+    #[test]
+    fn merged_search_keeps_local_first_and_deduplicates_by_id_and_url() {
+        let station = |id: &str, url: &str| Station {
+            id: id.into(),
+            url: url.into(),
+            ..Default::default()
+        };
+        let result = merge_search(
+            vec![station("local", "https://radio.test/local")],
+            vec![
+                station("local", "https://radio.test/local"),
+                station("duplicate-url", "https://radio.test/local"),
+                station("live", "https://radio.test/live"),
+            ],
+            2,
+        );
+        assert_eq!(
+            result
+                .stations
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["local", "live"]
+        );
+        assert!(!result.more);
     }
 
     #[test]

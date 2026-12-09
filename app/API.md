@@ -17,7 +17,7 @@ Alle object keys zijn `camelCase`. Fouten worden als Tauri-command errors terugg
 | `leave` | `ip` | `void` |
 | `catalog_status` | geen | status object |
 | `catalog_refresh` | geen | `void` |
-| `search` | `query,country?,tag?,sort?,offset?,limit?` | `Station[]` |
+| `search` | `query,country?,tag?,sort?,offset?,limit?` | `{stations:Station[],more:boolean}` |
 | `countries` | geen | `{code,name,stationCount}[]` |
 | `tags` | geen | `{name,stationCount}[]` |
 | `my_stations` / `recent` | geen | `Station[]` |
@@ -40,3 +40,5 @@ Alle object keys zijn `camelCase`. Fouten worden als Tauri-command errors terugg
 Types and typed invoke wrappers live in `src/lib/types.ts` and `src/lib/api.ts`.
 
 Alarminvoer gebruikt `CreateAlarmInput` met `startTime`, `duration`, `recurrence`, `enabled`, `roomUUID`, `streamUrl`, `stationName`, `volume` en optioneel `includeLinkedZones`. Cached speakers worden bewaard in `app_data_dir/speakers.json`.
+
+Catalogusdownload gebruikt de 10.000 populairste stations via `/json/stations/search`, filtert ongeldige codecs/HLS en gebruikt een lichte mirrorprobe (5 s) gevolgd door een downloadtimeout van 90 s. Een zoekopdracht combineert lokale FTS-resultaten met live resultaten, met ontdubbeling op stationuuid en URL.

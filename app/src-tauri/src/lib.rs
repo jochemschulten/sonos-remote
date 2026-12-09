@@ -125,7 +125,7 @@ async fn search(
     sort: Option<String>,
     offset: Option<usize>,
     limit: Option<usize>,
-) -> Result<Vec<catalog::Station>, String> {
+) -> Result<catalog::SearchResult, String> {
     catalog::search_with_fallback(catalog::SearchOptions {
         query,
         country,
