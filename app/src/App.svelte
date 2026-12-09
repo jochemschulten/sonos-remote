@@ -1,25 +1,482 @@
 <script lang="ts">
- import {onMount} from 'svelte';import {onEvent} from './lib/api';import {api} from './lib/api';import type {Speaker,Station} from './lib/types';import {appState} from './lib/stores.svelte';import {isMobileWidth} from './lib/logic';import MijnRadio from './screens/MijnRadio.svelte';import Ontdek from './screens/Ontdek.svelte';import Wekker from './screens/Wekker.svelte';import Sidebar from './components/Sidebar.svelte';import TabBar from './components/TabBar.svelte';import MiniPlayer from './components/MiniPlayer.svelte';import Sheet from './components/Sheet.svelte';import Kamers from './sheets/Kamers.svelte';import Toevoegen from './sheets/Toevoegen.svelte';import Volgorde from './sheets/Volgorde.svelte';
- let active=$state('radio'),mobile=$state(typeof window!=='undefined'&&isMobileWidth(window.innerWidth)),sheet=$state(''),query=$state(''),catalog=$state<Station[]>([]),playError=$state(''),streamUrl=$state(''),streamName=$state(''),streamMessage=$state(''),volume=$state(28),searchTimer=0;
- const selected=$derived(appState.speakers.find(s=>s.ip===appState.selectedIp)??appState.speakers[0]);const current=$derived(appState.myStations.find(s=>s.url===appState.nowPlaying?.uri)||appState.recent.find(s=>s.url===appState.nowPlaying?.uri)||appState.myStations.find(s=>s.name===appState.nowPlaying?.stationName)||appState.recent[0]||null);const playing=$derived(appState.nowPlaying?.state==='PLAYING');
- async function loadLibrary(){[appState.myStations,appState.recent,appState.catalog]=await Promise.all([api.myStations(),api.recent(),api.catalogStatus()]);}
- async function discover(){appState.discovering=true;try{appState.speakers=await api.discover();if(!appState.selectedIp)appState.selectedIp=appState.speakers[0]?.ip||'';if(appState.speakers[0]){appState.groups=await api.groups();appState.checkedIps=new Set(appState.groups.flatMap(g=>g.members.map(m=>m.ip)));}}finally{appState.discovering=false}}
- async function loadStations(value=query){const result=await api.search(value,undefined,undefined,undefined,0,60);catalog=result.stations}
- async function play(station:Station){if(!selected)return;playError='';try{await api.playStation(selected.ip,station.url,station.name,station.id);appState.nowPlaying={state:'PLAYING',stationName:station.name,uri:station.url};appState.recent=await api.recent()}catch(error){playError=String(error);appState.nowPlaying={state:'ERROR',stationName:station.name}}}
-  async function toggleRoom(speaker:Speaker){if(!selected)return;const joining=!appState.checkedIps.has(speaker.ip);if(joining&&speaker.uuid)await api.join(speaker.ip,selected.uuid||'');else if(!joining)await api.leave(speaker.ip);const next=new Set(appState.checkedIps);joining?next.add(speaker.ip):next.delete(speaker.ip);appState.checkedIps=next}
- async function saveStream(){if(!streamUrl||!streamName)return;const station:Station={id:`own-${Date.now()}`,name:streamName,url:streamUrl,country:'',countrycode:'',tags:'',isOwn:true};await api.addOwnStream(station);appState.myStations=await api.myStations();sheet=''}
- async function testStream(){try{const info=await api.checkStream(streamUrl);streamMessage=`Stream herkend: ${info.codec||info.contentType}${info.bitrate?`, ${info.bitrate} kbps`:''}`;if(selected){await api.playStation(selected.ip,streamUrl,streamName||'Eigen stream');streamMessage+=` · speelt op ${selected.room}`}}catch(error){streamMessage=`Test mislukt: ${String(error)}`}}
- function moveStation(index:number,direction:number){void reorder(index,direction)}
- async function removeStation(station:Station){await api.removeFavorite(station.id);appState.myStations=await api.myStations()}
- async function reorder(index:number,direction:number){const next=[...appState.myStations];const target=index+direction;if(target<0||target>=next.length)return;[next[index],next[target]]=[next[target],next[index]];await api.reorderMyStations(next.map(s=>s.id));appState.myStations=next}
- onMount(()=>{void loadLibrary();void loadStations('');void api.speakers().then(cached=>{appState.speakers=cached;if(!appState.selectedIp)appState.selectedIp=cached[0]?.ip||''});void discover();const stop=onEvent<Speaker[]>('speakers-updated',payload=>{appState.speakers=payload;if(!appState.selectedIp)appState.selectedIp=payload[0]?.ip||''});const resize=()=>mobile=isMobileWidth(window.innerWidth);window.addEventListener('resize',resize);let poll=0;const refresh=()=>{clearInterval(poll);if(document.visibilityState==='visible'&&selected){poll=window.setInterval(()=>api.nowPlaying(selected.ip).then(value=>appState.nowPlaying=value).catch(()=>{}),3000)}};document.addEventListener('visibilitychange',refresh);refresh();return()=>{stop();window.removeEventListener('resize',resize);document.removeEventListener('visibilitychange',refresh);clearInterval(poll)}});
- function queryChanged(value:string){query=value;window.clearTimeout(searchTimer);searchTimer=window.setTimeout(()=>loadStations(value),180)}
+  import { onMount } from "svelte";
+  import { api, onEvent } from "./lib/api";
+  import type { Speaker, Station } from "./lib/types";
+  import { appState } from "./lib/stores.svelte";
+  import { isMobileWidth } from "./lib/logic";
+  import { groupForSpeaker, startPlayerPolling } from "./lib/player.svelte";
+  import MijnRadio from "./screens/MijnRadio.svelte";
+  import Ontdek from "./screens/Ontdek.svelte";
+  import Wekker from "./screens/Wekker.svelte";
+  import Sidebar from "./components/Sidebar.svelte";
+  import TabBar from "./components/TabBar.svelte";
+  import MiniPlayer from "./components/MiniPlayer.svelte";
+  import Sheet from "./components/Sheet.svelte";
+  import Icon from "./components/Icon.svelte";
+  import Kamers from "./sheets/Kamers.svelte";
+  import Toevoegen from "./sheets/Toevoegen.svelte";
+  import Volgorde from "./sheets/Volgorde.svelte";
+
+  let active = $state("radio");
+  let mobile = $state(
+    typeof window !== "undefined" && isMobileWidth(window.innerWidth),
+  );
+  let sheet = $state("");
+  let query = $state("");
+  let catalog = $state<Station[]>([]);
+  let playError = $state("");
+  let streamUrl = $state("");
+  let streamName = $state("");
+  let streamMessage = $state("");
+  let volume = $state(0);
+  let volumeInteracting = $state(false);
+  let volumeTimer: number | undefined;
+  let searchTimer: number | undefined;
+  const selected = $derived(
+    appState.speakers.find((speaker) => speaker.ip === appState.selectedIp) ??
+      appState.speakers[0],
+  );
+  const matchedStation = $derived(
+    appState.myStations.find(
+      (station) => station.url === appState.nowPlaying?.uri,
+    ) ??
+      appState.recent.find(
+        (station) => station.url === appState.nowPlaying?.uri,
+      ) ??
+      appState.myStations.find(
+        (station) => station.name === appState.nowPlaying?.stationName,
+      ) ??
+      appState.recent.find(
+        (station) => station.name === appState.nowPlaying?.stationName,
+      ) ??
+      null,
+  );
+  const current = $derived(
+    matchedStation ??
+      (appState.nowPlaying?.stationName || appState.nowPlaying?.title
+        ? {
+            id: "now-playing",
+            name:
+              appState.nowPlaying.stationName ||
+              appState.nowPlaying.title ||
+              "Radio",
+            url: appState.nowPlaying.uri || "",
+            country: "",
+            countrycode: "",
+            tags: "",
+          }
+        : null),
+  );
+  const playing = $derived(appState.nowPlaying?.state === "PLAYING");
+  const roomName = $derived(
+    [
+      ...appState.speakers.filter((speaker) =>
+        appState.checkedIps.has(speaker.ip),
+      ),
+    ]
+      .map((speaker) => speaker.room)
+      .join(" + ") ||
+      selected?.room ||
+      "Kamers",
+  );
+
+  async function loadLibrary() {
+    [appState.myStations, appState.recent, appState.catalog] =
+      await Promise.all([api.myStations(), api.recent(), api.catalogStatus()]);
+  }
+  async function discover() {
+    appState.discovering = true;
+    try {
+      appState.speakers = await api.discover();
+      if (!appState.selectedIp)
+        appState.selectedIp = appState.speakers[0]?.ip || "";
+      appState.groups = await api.groups(appState.selectedIp);
+      updateSelectedGroup();
+    } finally {
+      appState.discovering = false;
+    }
+  }
+  function updateSelectedGroup() {
+    if (!selected) return;
+    const group = groupForSpeaker(appState.groups, selected.ip);
+    appState.checkedIps = new Set(
+      group?.members.map((member) => member.ip) ?? [selected.ip],
+    );
+  }
+  async function loadStations(value = query) {
+    const result = await api.search(
+      value,
+      undefined,
+      undefined,
+      undefined,
+      0,
+      60,
+    );
+    catalog = result.stations;
+  }
+  async function play(station: Station) {
+    if (!selected) return;
+    playError = "";
+    try {
+      await api.playStation(selected.ip, station.url, station.name, station.id);
+      appState.nowPlaying = {
+        state: "PLAYING",
+        stationName: station.name,
+        uri: station.url,
+      };
+      appState.recent = await api.recent();
+    } catch (error) {
+      playError = String(error);
+      appState.nowPlaying = { state: "ERROR", stationName: station.name };
+    }
+  }
+  async function toggleRoom(speaker: Speaker) {
+    if (!selected) return;
+    const joining = !appState.checkedIps.has(speaker.ip);
+    if (joining && speaker.uuid)
+      await api.join(speaker.ip, selected.uuid || "");
+    else if (!joining) await api.leave(speaker.ip);
+    const next = new Set(appState.checkedIps);
+    joining ? next.add(speaker.ip) : next.delete(speaker.ip);
+    appState.checkedIps = next;
+  }
+  async function saveStream() {
+    if (!streamUrl || !streamName) return;
+    const station: Station = {
+      id: `own-${Date.now()}`,
+      name: streamName,
+      url: streamUrl,
+      country: "",
+      countrycode: "",
+      tags: "",
+      isOwn: true,
+    };
+    await api.addOwnStream(station);
+    appState.myStations = await api.myStations();
+    sheet = "";
+  }
+  async function testStream() {
+    try {
+      const info = await api.checkStream(streamUrl);
+      streamMessage = `Stream herkend: ${info.codec || info.contentType}${info.bitrate ? `, ${info.bitrate} kbps` : ""}`;
+      if (selected) {
+        await api.playStation(
+          selected.ip,
+          streamUrl,
+          streamName || "Eigen stream",
+        );
+        streamMessage += ` · speelt op ${selected.room}`;
+      }
+    } catch (error) {
+      streamMessage = `Test mislukt: ${String(error)}`;
+    }
+  }
+  function moveStation(index: number, direction: number) {
+    void reorder(index, direction);
+  }
+  async function removeStation(station: Station) {
+    await api.removeFavorite(station.id);
+    appState.myStations = await api.myStations();
+  }
+  async function reorder(index: number, direction: number) {
+    const next = [...appState.myStations];
+    const target = index + direction;
+    if (target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target], next[index]];
+    await api.reorderMyStations(next.map((station) => station.id));
+    appState.myStations = next;
+  }
+  function changeVolume(value: number) {
+    volume = value;
+    if (volumeTimer !== undefined) window.clearTimeout(volumeTimer);
+    volumeTimer = window.setTimeout(() => {
+      if (selected) void api.setGroupVolume(selected.ip, value);
+    }, 150);
+  }
+
+  $effect(() => {
+    const ip = selected?.ip;
+    if (!ip) return;
+    return startPlayerPolling(ip, (nowPlaying, groupVolume) => {
+      appState.nowPlaying = nowPlaying;
+      if (!volumeInteracting) volume = groupVolume;
+    });
+  });
+  $effect(() => {
+    const ip = selected?.ip;
+    if (ip && appState.groups.length) updateSelectedGroup();
+  });
+
+  onMount(() => {
+    void loadLibrary();
+    void loadStations("");
+    void api.speakers().then((cached) => {
+      appState.speakers = cached;
+      if (!appState.selectedIp) appState.selectedIp = cached[0]?.ip || "";
+    });
+    void discover();
+    const stop = onEvent<Speaker[]>("speakers-updated", (payload) => {
+      appState.speakers = payload;
+      if (!appState.selectedIp) appState.selectedIp = payload[0]?.ip || "";
+    });
+    const resize = () => (mobile = isMobileWidth(window.innerWidth));
+    window.addEventListener("resize", resize);
+    return () => {
+      stop();
+      window.removeEventListener("resize", resize);
+      if (volumeTimer !== undefined) window.clearTimeout(volumeTimer);
+      if (searchTimer !== undefined) window.clearTimeout(searchTimer);
+    };
+  });
+  function queryChanged(value: string) {
+    query = value;
+    if (searchTimer !== undefined) window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => void loadStations(value), 180);
+  }
 </script>
-<svelte:head><title>SonoRadio</title><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/></svelte:head>
-{#if appState.speakers.length===0&&!appState.discovering}<main class="empty"><div class="radio-icon">◉</div><h1>Geen Sonos gevonden</h1><p>Controleer of je telefoon en Sonos op hetzelfde wifi-netwerk zitten. Geef SonoRadio op iOS toestemming voor het lokale netwerk.</p><button onclick={discover}>Opnieuw zoeken</button></main>{:else if appState.discovering&&appState.speakers.length===0}<main class="empty"><span class="spinner"></span><h1>Speakers zoeken...</h1><p>We zoeken Sonos-speakers op je netwerk.</p></main>{:else}<div class:mobile class="layout">{#if !mobile}<Sidebar active={active} speakers={appState.speakers} checked={appState.checkedIps} onchange={value=>{active=value;}} onroom={ip=>{const room=appState.speakers.find(s=>s.ip===ip);if(room)void toggleRoom(room)}} onrooms={()=>sheet='rooms'}/>{/if}<div class="workspace"><main class="content">{#if playError}<p class="play-error" role="status">Stream start niet: {playError} <button onclick={()=>current&&play(current)}>Opnieuw</button></p>{/if}{#if active==='radio'}<MijnRadio stations={appState.myStations} recent={appState.recent} playingUrl={appState.nowPlaying?.uri} onplay={play} onadd={()=>{sheet='add';streamMessage=''}} onreorder={()=>sheet='order'}/>{:else if active==='discover'}<Ontdek stations={catalog} playingUrl={appState.nowPlaying?.uri} {query} onquery={queryChanged} onplay={play} favorites={appState.myStations} onadd={async station=>{await api.addFavorite(station);appState.myStations=await api.myStations()}} onremove={async id=>{await api.removeFavorite(id);appState.myStations=await api.myStations()}}/>{:else}<Wekker/>{/if}</main>{#if !mobile}<footer><MiniPlayer playing={appState.nowPlaying} station={current} onRooms={()=>sheet='rooms'} onStop={()=>selected&&api.stop(selected.ip)} onPlay={()=>current&&play(current)} roomName={[...appState.speakers.filter(s=>appState.checkedIps.has(s.ip))].map(s=>s.room).join(" + ")||selected?.room||"Kamers"} {volume} onvolume={value=>{volume=value;selected&&api.setGroupVolume(selected.ip,value)}}/></footer>{/if}{#if mobile}<div class="mobile-player"><MiniPlayer playing={appState.nowPlaying} station={current} onRooms={()=>sheet='rooms'} onStop={()=>selected&&api.stop(selected.ip)} onPlay={()=>current&&play(current)} roomName={[...appState.speakers.filter(s=>appState.checkedIps.has(s.ip))].map(s=>s.room).join(" + ")||selected?.room||"Kamers"} {volume} onvolume={value=>{volume=value;selected&&api.setGroupVolume(selected.ip,value)}}/></div><TabBar {active} onchange={value=>{active=value;}}/>{/if}</div></div>{/if}
-{#if sheet==='rooms'}<Sheet title="Kamers" onclose={()=>sheet=''}><Kamers speakers={appState.speakers} checked={appState.checkedIps} {volume} onvolume={value=>{volume=value;selected&&api.setGroupVolume(selected.ip,value)}} ontoggle={toggleRoom} onstop={()=>selected&&api.stop(selected.ip)}/></Sheet>{/if}
-{#if sheet==='add'}<Sheet title="Toevoegen" onclose={()=>sheet=''}><Toevoegen url={streamUrl} name={streamName} message={streamMessage} room={selected?.room||''} onurl={value=>streamUrl=value} onname={value=>streamName=value} ontest={testStream} onsave={saveStream}/></Sheet>{/if}
-{#if sheet==='order'}<Sheet title="Volgorde" onclose={()=>sheet=''}><Volgorde stations={appState.myStations} onmove={moveStation} onremove={removeStation}/></Sheet>{/if}
+
+<svelte:head>
+  <title>SonoRadio</title><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"
+  />
+</svelte:head>
+{#if appState.speakers.length === 0 && !appState.discovering}
+  <main class="empty">
+    <div class="radio-icon"><Icon name="radio" size={44} /></div>
+    <h1>Geen Sonos gevonden</h1>
+    <p>
+      Controleer of je telefoon en Sonos op hetzelfde wifi-netwerk zitten. Geef
+      SonoRadio op iOS toestemming voor het lokale netwerk.
+    </p>
+    <button onclick={discover}>Opnieuw zoeken</button>
+  </main>
+{:else if appState.discovering && appState.speakers.length === 0}
+  <main class="empty">
+    <span class="spinner"></span>
+    <h1>Speakers zoeken...</h1>
+    <p>We zoeken Sonos-speakers op je netwerk.</p>
+  </main>
+{:else}
+  <div class:mobile class="layout">
+    {#if !mobile}<Sidebar
+        {active}
+        speakers={appState.speakers}
+        checked={appState.checkedIps}
+        onchange={(value) => (active = value)}
+        onroom={(ip) => {
+          const room = appState.speakers.find((speaker) => speaker.ip === ip);
+          if (room) void toggleRoom(room);
+        }}
+        onrooms={() => (sheet = "rooms")}
+      />{/if}
+    <div class="workspace">
+      <main class="content">
+        {#if playError}<p class="play-error" role="status">
+            Stream start niet: {playError}
+            <button onclick={() => current && play(current)}>Opnieuw</button>
+          </p>{/if}
+        {#if active === "radio"}<MijnRadio
+            stations={appState.myStations}
+            recent={appState.recent}
+            playingUrl={appState.nowPlaying?.uri}
+            onplay={play}
+            onadd={() => {
+              sheet = "add";
+              streamMessage = "";
+            }}
+            onreorder={() => (sheet = "order")}
+          />
+        {:else if active === "discover"}<Ontdek
+            stations={catalog}
+            playingUrl={appState.nowPlaying?.uri}
+            {query}
+            onquery={queryChanged}
+            onplay={play}
+            favorites={appState.myStations}
+            onadd={async (station) => {
+              await api.addFavorite(station);
+              appState.myStations = await api.myStations();
+            }}
+            onremove={async (id) => {
+              await api.removeFavorite(id);
+              appState.myStations = await api.myStations();
+            }}
+          />
+        {:else}<Wekker />{/if}
+      </main>
+      {#if !mobile}<footer>
+          <MiniPlayer
+            playing={appState.nowPlaying}
+            station={current}
+            onRooms={() => (sheet = "rooms")}
+            onStop={() => selected && api.stop(selected.ip)}
+            onPlay={() => current && play(current)}
+            {roomName}
+            {volume}
+            onvolume={changeVolume}
+            oninteracting={(value) => (volumeInteracting = value)}
+          />
+        </footer>{/if}
+      {#if mobile}<div class="mobile-player">
+          <MiniPlayer
+            playing={appState.nowPlaying}
+            station={current}
+            onRooms={() => (sheet = "rooms")}
+            onStop={() => selected && api.stop(selected.ip)}
+            onPlay={() => current && play(current)}
+            {roomName}
+            {volume}
+            onvolume={changeVolume}
+            oninteracting={(value) => (volumeInteracting = value)}
+          />
+        </div>
+        <TabBar {active} onchange={(value) => (active = value)} />{/if}
+    </div>
+  </div>
+{/if}
+{#if sheet === "rooms"}<Sheet title="Kamers" onclose={() => (sheet = "")}>
+    <Kamers
+      speakers={appState.speakers}
+      checked={appState.checkedIps}
+      {volume}
+      onvolume={changeVolume}
+      oninteracting={(value) => (volumeInteracting = value)}
+      ontoggle={toggleRoom}
+      onstop={() => selected && api.stop(selected.ip)}
+    />
+  </Sheet>{/if}
+{#if sheet === "add"}<Sheet title="Toevoegen" onclose={() => (sheet = "")}>
+    <Toevoegen
+      url={streamUrl}
+      name={streamName}
+      message={streamMessage}
+      room={selected?.room || ""}
+      onurl={(value) => (streamUrl = value)}
+      onname={(value) => (streamName = value)}
+      ontest={testStream}
+      onsave={saveStream}
+    />
+  </Sheet>{/if}
+{#if sheet === "order"}<Sheet title="Volgorde" onclose={() => (sheet = "")}>
+    <Volgorde
+      stations={appState.myStations}
+      onmove={moveStation}
+      onremove={removeStation}
+    />
+  </Sheet>{/if}
+
 <style>
-.layout{height:100dvh;display:flex;overflow:hidden}.workspace{flex:1;min-width:0;display:flex;flex-direction:column}.content{flex:1;overflow:auto;padding:20px 16px 180px}.workspace footer{padding:10px 24px 12px;background:#151826;border-top:1px solid #262a3b}.mobile-player{padding:8px;background:var(--bg)}.layout.mobile{display:flex;flex-direction:column}.layout.mobile .workspace{min-height:0;flex:1}.layout.mobile .content{min-height:0;flex:1;overflow:auto;padding:16px 16px 16px}.layout.mobile .mobile-player{flex:none}.layout.mobile :global(nav){flex:none}.empty{min-height:100dvh;max-width:500px;margin:auto;padding:32px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}.empty p{color:var(--muted);line-height:1.55}.empty button{min-height:52px;padding:0 20px;border:0;border-radius:14px;background:var(--amber);color:#1a1205;font-weight:700}.radio-icon{font-size:44px;color:var(--amber)}.spinner{width:34px;height:34px;border:3px solid var(--border);border-top-color:var(--amber);border-radius:50%;animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.play-error{padding:10px 14px;background:#3a201d;color:#ffd2c9;border:1px solid #704238;border-radius:12px}.play-error button{margin-left:8px;min-height:40px;padding:0 12px;border:1px solid #9a5a49;background:transparent;border-radius:10px;color:inherit}@media(min-width:900px){.content{padding:24px 32px 28px}.layout:not(.mobile) .mobile-player{display:none}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+  .layout {
+    height: 100dvh;
+    display: flex;
+    overflow: hidden;
+  }
+  .workspace {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .content {
+    flex: 1;
+    overflow: auto;
+    padding: 20px 16px 180px;
+  }
+  .workspace footer {
+    padding: 10px 24px 12px;
+    background: #151826;
+    border-top: 1px solid #262a3b;
+  }
+  .mobile-player {
+    padding: 8px;
+    background: var(--bg);
+  }
+  .layout.mobile {
+    display: flex;
+    flex-direction: column;
+  }
+  .layout.mobile .workspace {
+    min-height: 0;
+    flex: 1;
+  }
+  .layout.mobile .content {
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+    padding: 16px;
+  }
+  .layout.mobile .mobile-player,
+  .layout.mobile :global(nav) {
+    flex: none;
+  }
+  .empty {
+    min-height: 100dvh;
+    max-width: 500px;
+    margin: auto;
+    padding: 32px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  .empty p {
+    color: var(--muted);
+    line-height: 1.55;
+  }
+  .empty button {
+    min-height: 52px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 14px;
+    background: var(--amber);
+    color: #1a1205;
+    font-weight: 700;
+  }
+  .radio-icon {
+    color: var(--amber);
+  }
+  .spinner {
+    width: 34px;
+    height: 34px;
+    border: 3px solid var(--border);
+    border-top-color: var(--amber);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .play-error {
+    padding: 10px 14px;
+    background: #3a201d;
+    color: #ffd2c9;
+    border: 1px solid #704238;
+    border-radius: 12px;
+  }
+  .play-error button {
+    margin-left: 8px;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid #9a5a49;
+    background: transparent;
+    border-radius: 10px;
+    color: inherit;
+  }
+  @media (min-width: 900px) {
+    .content {
+      padding: 24px 32px 28px;
+    }
+    .layout:not(.mobile) .mobile-player {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spinner {
+      animation: none;
+    }
+  }
 </style>
