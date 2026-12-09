@@ -13,7 +13,7 @@
     favorite: boolean;
     onplay: () => void;
     onfavorite: () => void;
-    onedit: () => void;
+    onedit?: () => void;
   } = $props();
   const genres = $derived(
     station.tags.split(/[ ,]+/).filter(Boolean).slice(0, 8),

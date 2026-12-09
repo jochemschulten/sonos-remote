@@ -3,6 +3,8 @@
   import type { Station } from "../lib/types";
   import { sortPickerResults } from "../lib/logic";
   import StationLogo from "../components/StationLogo.svelte";
+  import Sheet from "../components/Sheet.svelte";
+  import Zender from "./Zender.svelte";
   let {
     mode,
     favorites,
@@ -25,6 +27,42 @@
     favorited: (station: Station) => boolean;
   } = $props();
   let query = $state("");
+  let detailStation = $state<Station | null>(null);
+  let pressTimer: number | undefined;
+  let pressOrigin: { x: number; y: number } | undefined;
+  let longPressed = false;
+  function startPress(event: PointerEvent, station: Station) {
+    if (event.button !== 0) return;
+    pressOrigin = { x: event.clientX, y: event.clientY };
+    longPressed = false;
+    pressTimer = window.setTimeout(() => {
+      longPressed = true;
+      detailStation = station;
+    }, 500);
+  }
+  function movePress(event: PointerEvent) {
+    if (
+      pressOrigin &&
+      Math.hypot(event.clientX - pressOrigin.x, event.clientY - pressOrigin.y) >
+        8 &&
+      pressTimer !== undefined
+    ) {
+      window.clearTimeout(pressTimer);
+      pressTimer = undefined;
+    }
+  }
+  function endPress() {
+    if (pressTimer !== undefined) window.clearTimeout(pressTimer);
+    pressTimer = undefined;
+  }
+  function chooseStation(station: Station) {
+    if (longPressed) {
+      longPressed = false;
+      return;
+    }
+    onselect(station);
+    onclose();
+  }
   let input: HTMLInputElement;
   $effect(() => {
     input?.focus();
@@ -65,10 +103,15 @@
         onclose();
       }
     }}
-    onclick={() => {
-      onselect(station);
-      onclose();
+    onpointerdown={(event) => startPress(event, station)}
+    onpointermove={movePress}
+    onpointerup={endPress}
+    onpointercancel={endPress}
+    oncontextmenu={(event) => {
+      event.preventDefault();
+      detailStation = station;
     }}
+    onclick={() => chooseStation(station)}
   >
     <StationLogo {station} size={36} /><span>
       <b>{station.name}</b>{#if station.isOwn}<small>Eigen stream</small>{/if}
@@ -99,6 +142,18 @@
           {station.name}
         </b>{#if value?.id === station.id}<span class="check">✓</span>{/if}
       </button>{/if}{/each}{/if}
+
+{#if detailStation}<Sheet title="Zender" onclose={() => (detailStation = null)}>
+    <Zender
+      station={detailStation}
+      favorite={favorited(detailStation)}
+      onplay={() => {
+        onselect(detailStation!);
+        onclose();
+      }}
+      onfavorite={() => onfavorite(detailStation!)}
+    />
+  </Sheet>{/if}
 
 <style>
   .search {
