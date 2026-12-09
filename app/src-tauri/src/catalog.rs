@@ -150,28 +150,29 @@ fn map_station(raw: &Value) -> Option<Station> {
 
 /// Race all known API mirrors and return the first valid full station list.
 pub async fn download() -> Result<Vec<Station>, String> {
-    let mut candidates = Vec::new();
-    if let Some(mirror) = active_mirror() {
-        if probe_mirror(mirror).await.is_ok() {
-            candidates.push(mirror);
-        } else {
-            remember_mirror(None);
-        }
-    }
     let mut probes = tokio::task::JoinSet::new();
-    for mirror in MIRRORS {
-        if !candidates.contains(&mirror) {
-            probes.spawn(async move { probe_mirror(mirror).await.map(|()| mirror) });
+    let preferred = active_mirror();
+    let mirrors = MIRRORS.into_iter().collect::<Vec<_>>();
+    let mirrors = if let Some(preferred) = preferred {
+        std::iter::once(preferred)
+            .chain(mirrors.into_iter().filter(|mirror| *mirror != preferred))
+            .collect::<Vec<_>>()
+    } else {
+        mirrors
+    };
+    for mirror in mirrors {
+        probes.spawn(async move { probe_mirror(mirror).await.map(|()| mirror) });
+    }
+    let winner = loop {
+        match probes.join_next().await {
+            Some(Ok(Ok(mirror))) => break mirror,
+            Some(_) => continue,
+            None => return Err("Radio-browser mirrors zijn onbereikbaar".to_owned()),
         }
-    }
-    while let Some(result) = probes.join_next().await {
-        if let Ok(Ok(mirror)) = result {
-            candidates.push(mirror);
-        }
-    }
-    if candidates.is_empty() {
-        return Err("Radio-browser mirrors zijn onbereikbaar".to_owned());
-    }
+    };
+    probes.abort_all();
+    let mut candidates = vec![winner];
+    candidates.extend(MIRRORS.into_iter().filter(|mirror| *mirror != winner));
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(90))
         .gzip(true)
