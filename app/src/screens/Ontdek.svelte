@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "../components/Icon.svelte";
+  import { countryName } from "../lib/country";
   import type { Station, CatalogCountry, CatalogTag } from "../lib/types";
   import { api } from "../lib/api";
   import StationRow from "../components/StationRow.svelte";
@@ -8,6 +9,7 @@
     query,
     onquery,
     onplay,
+    ondetails,
     onadd,
     onremove,
     favorites = [],
@@ -17,11 +19,14 @@
     query: string;
     onquery: (q: string) => void;
     onplay: (s: Station) => void;
+    ondetails: (s: Station) => void;
     onadd: (s: Station) => void;
     onremove: (id: string) => void;
     favorites?: Station[];
     playingUrl?: string;
   } = $props();
+  let openFilter = $state("");
+  let filterQuery = $state("");
   let countries = $state<CatalogCountry[]>([]),
     tags = $state<CatalogTag[]>([]),
     country = $state(
@@ -44,9 +49,7 @@
           .filter((item) => item.code)
           .map((item) => ({
             ...item,
-            name:
-              new Intl.DisplayNames(["nl"], { type: "region" }).of(item.code) ||
-              item.name,
+            name: countryName(item.code, item.name),
           }))
           .sort((a, b) => a.name.localeCompare(b.name, "nl"))),
     );
@@ -116,46 +119,101 @@
   />
 </label>
 <div class="filters">
-  <label class="pill">
+  <button
+    class="pill"
+    class:chosen={!!country}
+    onclick={() => {
+      openFilter = openFilter === "country" ? "" : "country";
+      filterQuery = "";
+    }}
+  >
     {country
       ? countries.find((item) => item.code === country)?.name || "Land"
-      : "Alle landen"} ⌄<select
-      aria-label="Land"
-      value={country}
-      onchange={(e) => chooseCountry(e.currentTarget.value)}
-    >
-      <option value="">
-        Alle landen
-      </option>{#each countries as item (item.code)}<option value={item.code}>
-          {item.name}
-        </option>{/each}
-    </select>
-  </label>
-  <label class="pill">
-    {tag || "Alle genres"} ⌄<select
-      aria-label="Genre"
-      bind:value={tag}
-      onchange={() => void search()}
-    >
-      <option value="">
-        Alle genres
-      </option>{#each tags as item (item.name)}<option value={item.name}>
-          {item.name}
-        </option>{/each}
-    </select>
-  </label>
-  <label class="pill">
-    {sort === "clickcount" ? "Populair" : sort === "name" ? "Naam" : "Stemmen"} ⌄<select
-      aria-label="Sortering"
-      bind:value={sort}
-      onchange={() => void search()}
-    >
-      <option value="clickcount">Populair</option><option value="name">
-        Naam
-      </option><option value="votes">Stemmen</option>
-    </select>
-  </label>
+      : "Alle landen"}<Icon name="chevron" size={14} />
+  </button>
+  <button
+    class="pill"
+    class:chosen={!!tag}
+    onclick={() => {
+      openFilter = openFilter === "tag" ? "" : "tag";
+      filterQuery = "";
+    }}
+  >
+    {tag || "Alle genres"}<Icon name="chevron" size={14} />
+  </button>
+  <button
+    class="pill"
+    onclick={() => {
+      openFilter = openFilter === "sort" ? "" : "sort";
+      filterQuery = "";
+    }}
+  >
+    {sort === "clickcount"
+      ? "Populair"
+      : sort === "name"
+        ? "A-Z"
+        : "Meest gestemd"}<Icon name="chevron" size={14} />
+  </button>
 </div>
+{#if openFilter}<div class="filter-menu">
+    {#if openFilter !== "sort"}<input
+        class="filter-search"
+        type="search"
+        bind:value={filterQuery}
+        placeholder="Zoeken…"
+      />{/if}
+    {#if openFilter === "country"}
+      <button
+        onclick={() => {
+          chooseCountry("");
+          openFilter = "";
+        }}
+      >
+        Alle landen {#if !country}<span>✓</span>{/if}
+      </button>
+      {#each countries.filter((item) => item.name
+          .toLocaleLowerCase("nl")
+          .includes(filterQuery.toLocaleLowerCase("nl"))) as item (item.code)}<button
+          onclick={() => {
+            chooseCountry(item.code);
+            openFilter = "";
+          }}
+        >
+          {item.name}{#if country === item.code}<span>✓</span>{/if}
+        </button>{/each}
+    {:else if openFilter === "tag"}
+      <button
+        onclick={() => {
+          tag = "";
+          void search();
+          openFilter = "";
+        }}
+      >
+        Alle genres {#if !tag}<span>✓</span>{/if}
+      </button>
+      {#each tags.filter((item) => item.name
+          .toLocaleLowerCase("nl")
+          .includes(filterQuery.toLocaleLowerCase("nl"))) as item (item.name)}<button
+          onclick={() => {
+            tag = item.name;
+            void search();
+            openFilter = "";
+          }}
+        >
+          {item.name}{#if tag === item.name}<span>✓</span>{/if}
+        </button>{/each}
+    {:else}
+      {#each [{ value: "clickcount", label: "Populair" }, { value: "votes", label: "Meest gestemd" }, { value: "name", label: "A-Z" }] as item}<button
+          onclick={() => {
+            sort = item.value;
+            void search();
+            openFilter = "";
+          }}
+        >
+          {item.label}{#if sort === item.value}<span>✓</span>{/if}
+        </button>{/each}
+    {/if}
+  </div>{/if}
 <h2 class="results-title">
   {country
     ? `Populair in ${countries.find((item) => item.code === country)?.name || "dit land"}`
@@ -171,6 +229,7 @@
       discoveryMeta={true}
       favorited={favorites.some((s) => s.id === station.id)}
       onclick={() => onplay(station)}
+      ondetails={() => ondetails(station)}
       action={() => {
         if (favorites.some((s) => s.id === station.id)) onremove(station.id);
         else onadd(station);
@@ -210,11 +269,59 @@
     overflow: auto;
     margin: 12px 0;
   }
-  .filters select {
-    position: absolute;
-    inset: 0;
+  .filters .pill {
+    cursor: pointer;
+  }
+  .pill :global(svg) {
+    margin-left: 6px;
+    flex: none;
+  }
+  .pill.chosen {
+    border-color: var(--amber);
+    background: #2a2114;
+    color: #ffc978;
+  }
+  .filter-menu {
+    position: relative;
+    z-index: 4;
+    max-height: 310px;
+    overflow: auto;
+    margin-top: -6px;
+    padding: 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 12px 32px #0008;
+  }
+  .filter-menu button {
     width: 100%;
-    opacity: 0;
+    min-height: 40px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 10px;
+    text-align: left;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    cursor: pointer;
+  }
+  .filter-menu button:hover {
+    background: var(--raised);
+  }
+  .filter-menu button span {
+    color: var(--amber);
+  }
+  .filter-search {
+    width: 100%;
+    height: 40px;
+    box-sizing: border-box;
+    margin-bottom: 6px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--surface);
+    color: var(--text);
   }
   .pill {
     position: relative;
@@ -237,6 +344,11 @@
   .notice {
     color: var(--muted);
     font-size: 13px;
+  }
+  @media (min-width: 900px) {
+    .search {
+      display: none;
+    }
   }
   .results {
     max-height: calc(100dvh - 300px);

@@ -1,10 +1,13 @@
 <script lang="ts">
   import type { Station } from "../lib/types";
   import StationLogo from "./StationLogo.svelte";
+  import Icon from "./Icon.svelte";
+  import { countryName } from "../lib/country";
   let {
     station,
     onclick,
     action,
+    ondetails,
     favorited = false,
     playing = false,
     discoveryMeta = false,
@@ -12,14 +15,42 @@
     station: Station;
     onclick: () => void;
     action?: () => void;
+    ondetails?: () => void;
     favorited?: boolean;
     playing?: boolean;
     discoveryMeta?: boolean;
   } = $props();
-  const countryName = (code: string, fallback: string) =>
-    new Intl.DisplayNames(["nl"], { type: "region" }).of(code.toUpperCase()) ||
-    fallback ||
-    "";
+  let pressTimer: number | undefined;
+  let pressStart: { x: number; y: number } | undefined;
+  let longPressed = false;
+  function cancelPress() {
+    if (pressTimer !== undefined) window.clearTimeout(pressTimer);
+    pressTimer = undefined;
+  }
+  function pointerDown(event: PointerEvent) {
+    if (!ondetails || event.button !== 0) return;
+    pressStart = { x: event.clientX, y: event.clientY };
+    longPressed = false;
+    pressTimer = window.setTimeout(() => {
+      longPressed = true;
+      ondetails();
+    }, 500);
+  }
+  function pointerMove(event: PointerEvent) {
+    if (!pressStart) return;
+    if (
+      Math.hypot(event.clientX - pressStart.x, event.clientY - pressStart.y) > 8
+    )
+      cancelPress();
+  }
+  function clickRow(event: MouseEvent) {
+    if (longPressed) {
+      event.preventDefault();
+      event.stopPropagation();
+      longPressed = false;
+    } else onclick();
+  }
+
   const metadata = $derived(
     discoveryMeta
       ? `${station.tags.split(" ")[0] ? station.tags.split(" ")[0][0].toUpperCase() + station.tags.split(" ")[0].slice(1) : "Radio"} · ${station.codec || "MP3"}${station.bitrate ? ` ${station.bitrate}` : " 128"} kbps`
@@ -27,8 +58,21 @@
   );
 </script>
 
-<div class="row">
-  <button class="main" {onclick}>
+<div
+  class="row"
+  role="group"
+  onpointerdown={pointerDown}
+  onpointermove={pointerMove}
+  onpointerup={cancelPress}
+  onpointercancel={cancelPress}
+  oncontextmenu={(event) => {
+    if (ondetails) {
+      event.preventDefault();
+      ondetails();
+    }
+  }}
+>
+  <button class="main" onclick={clickRow}>
     <StationLogo {station} size={36} />
     <span class="copy">
       <b class:active={playing}>{station.name}</b>
@@ -46,6 +90,16 @@
         </svg>
       </span>{/if}
   </button>
+  {#if ondetails}<button
+      class="details"
+      onclick={(event) => {
+        event.stopPropagation();
+        ondetails();
+      }}
+      aria-label={`Details van ${station.name}`}
+    >
+      <Icon name="settings" size={19} />
+    </button>{/if}
   {#if action}<button
       class="action"
       class:favorited
@@ -77,6 +131,9 @@
     gap: 8px;
     min-height: 56px;
     border-bottom: 1px solid #1d2030;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-touch-callout: none;
   }
   .main {
     display: flex;
@@ -111,6 +168,24 @@
   .copy small {
     font-size: 12px;
     color: var(--muted);
+  }
+  .details {
+    display: none;
+    width: 36px;
+    height: 40px;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .row:hover .details,
+  .details:focus-visible {
+    display: grid;
+    place-items: center;
+  }
+  .main,
+  .action {
+    cursor: pointer;
   }
   .action {
     width: 44px;

@@ -3,11 +3,17 @@
     checked,
     onchange,
     label = "",
-  }: { checked: boolean; onchange: () => void; label?: string } = $props();
+    disabled = false,
+  }: {
+    checked: boolean;
+    onchange: () => void;
+    label?: string;
+    disabled?: boolean;
+  } = $props();
 </script>
 
 <label class="control" aria-label={label || undefined}>
-  <input type="checkbox" {checked} {onchange} />
+  <input type="checkbox" {checked} {onchange} {disabled} />
   <span class="box" aria-hidden="true">
     {#if checked}<svg viewBox="0 0 16 16">
         <path d="m3 8 3.2 3.2L13 4.5" />

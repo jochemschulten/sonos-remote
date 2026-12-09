@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Speaker } from "../lib/types";
+  import type { Speaker, NowPlaying } from "../lib/types";
   import Checkbox from "./Checkbox.svelte";
   import Icon from "./Icon.svelte";
   let {
@@ -9,6 +9,7 @@
     onchange,
     onroom,
     onrooms,
+    nowPlaying,
   }: {
     active: string;
     speakers: Speaker[];
@@ -16,6 +17,7 @@
     onchange: (v: string) => void;
     onroom: (ip: string) => void;
     onrooms: () => void;
+    nowPlaying: NowPlaying | null;
   } = $props();
   const navigation = [
     { id: "radio", label: "Mijn radio", icon: "radio" },
@@ -36,12 +38,24 @@
   </nav>
   <section>
     <h2>Speelt in</h2>
-    {#each speakers as speaker (speaker.ip)}<div class="speaker">
+    {#each speakers as speaker (speaker.ip)}<div
+        class="speaker"
+        class:unreachable={!speaker.uuid}
+      >
         <Checkbox
           checked={checked.has(speaker.ip)}
           label={speaker.room}
+          disabled={!speaker.uuid}
           onchange={() => onroom(speaker.ip)}
-        /><span><b>{speaker.room}</b><small>{speaker.modelName}</small></span>
+        /><span>
+          <b>{speaker.room}</b><small>
+            {speaker.uuid
+              ? checked.has(speaker.ip) && nowPlaying?.state === "PLAYING"
+                ? `Speelt ${nowPlaying.stationName || nowPlaying.title || "radio"}`
+                : "Stil"
+              : "Niet bereikbaar"}
+          </small>
+        </span>
       </div>{/each}<button class="rooms" onclick={onrooms}>
       Kamers beheren
     </button>
@@ -106,6 +120,9 @@
     gap: 10px;
     min-height: 46px;
     padding: 4px 10px;
+  }
+  .speaker.unreachable {
+    opacity: 0.48;
   }
   .speaker span {
     display: grid;

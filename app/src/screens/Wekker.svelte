@@ -279,7 +279,10 @@
         ondelete={block ? removeBlock : undefined}
       />{/key}
   </Sheet>{/if}
-{#if sheet === "picker"}<Sheet title="Kiezer" onclose={() => (sheet = "")}>
+{#if sheet === "picker"}<Sheet
+    title={pickerMode === "alarm" ? "Zender voor wekker" : "Zender voor schema"}
+    onclose={() => (sheet = "")}
+  >
     <Kiezer
       mode={pickerMode}
       favorites={appState.myStations}
@@ -314,6 +317,14 @@
         }
       }}
       onclose={() => (sheet = pickerMode === "alarm" ? "alarm" : "block")}
+      onfavorite={async (station) => {
+        if (appState.myStations.some((item) => item.id === station.id))
+          await api.removeFavorite(station.id);
+        else await api.addFavorite(station);
+        appState.myStations = await api.myStations();
+      }}
+      favorited={(station) =>
+        appState.myStations.some((item) => item.id === station.id)}
     />
   </Sheet>{/if}
 

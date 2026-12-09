@@ -16,15 +16,22 @@
   import Kamers from "./sheets/Kamers.svelte";
   import Toevoegen from "./sheets/Toevoegen.svelte";
   import Volgorde from "./sheets/Volgorde.svelte";
+  import Zender from "./sheets/Zender.svelte";
 
   let active = $state("radio");
   let mobile = $state(
     typeof window !== "undefined" && isMobileWidth(window.innerWidth),
   );
   let sheet = $state("");
+  let detailStation = $state<Station | null>(null);
+  function showStation(station: Station) {
+    detailStation = station;
+    sheet = "station";
+  }
   let query = $state("");
   let catalog = $state<Station[]>([]);
   let playError = $state("");
+  let editStreamId = $state<string | null>(null);
   let streamUrl = $state("");
   let streamName = $state("");
   let streamMessage = $state("");
@@ -144,7 +151,7 @@
   async function saveStream() {
     if (!streamUrl || !streamName) return;
     const station: Station = {
-      id: `own-${Date.now()}`,
+      id: editStreamId || `own-${Date.now()}`,
       name: streamName,
       url: streamUrl,
       country: "",
@@ -152,7 +159,9 @@
       tags: "",
       isOwn: true,
     };
-    await api.addOwnStream(station);
+    if (editStreamId) await api.updateOwnStream(station);
+    else await api.addOwnStream(station);
+    editStreamId = null;
     appState.myStations = await api.myStations();
     sheet = "";
   }
@@ -278,6 +287,7 @@
           if (room) void toggleRoom(room);
         }}
         onrooms={() => (sheet = "rooms")}
+        nowPlaying={appState.nowPlaying}
       />{/if}
     <div class="workspace">
       <main class="content">
@@ -301,7 +311,11 @@
             recent={appState.recent}
             playingUrl={appState.nowPlaying?.uri}
             onplay={play}
+            ondetails={showStation}
             onadd={() => {
+              editStreamId = null;
+              streamUrl = "";
+              streamName = "";
               sheet = "add";
               streamMessage = "";
             }}
@@ -322,6 +336,7 @@
             {query}
             onquery={queryChanged}
             onplay={play}
+            ondetails={showStation}
             favorites={appState.myStations}
             onadd={async (station) => {
               await api.addFavorite(station);
@@ -364,6 +379,33 @@
     </div>
   </div>
 {/if}
+{#if sheet === "station" && detailStation}<Sheet
+    title="Zender"
+    onclose={() => (sheet = "")}
+  >
+    <Zender
+      station={detailStation}
+      favorite={appState.myStations.some(
+        (item) => item.id === detailStation?.id,
+      )}
+      onplay={() => {
+        void play(detailStation!);
+        sheet = "";
+      }}
+      onfavorite={async () => {
+        if (appState.myStations.some((item) => item.id === detailStation?.id))
+          await api.removeFavorite(detailStation!.id);
+        else await api.addFavorite(detailStation!);
+        appState.myStations = await api.myStations();
+      }}
+      onedit={() => {
+        editStreamId = detailStation!.id;
+        streamUrl = detailStation!.url;
+        streamName = detailStation!.name;
+        sheet = "add";
+      }}
+    />
+  </Sheet>{/if}
 {#if sheet === "rooms"}<Sheet title="Kamers" onclose={() => (sheet = "")}>
     <Kamers
       speakers={appState.speakers}
@@ -440,6 +482,11 @@
     font-size: 11px;
   }
   .workspace footer {
+    position: fixed;
+    z-index: 3;
+    left: 0;
+    right: 0;
+    bottom: 0;
     padding: 10px 24px 12px;
     background: #151826;
     border-top: 1px solid #262a3b;
@@ -531,7 +578,49 @@
   }
   @media (min-width: 900px) {
     .content {
-      padding: 24px 32px 28px;
+      padding: 24px 32px 150px;
+    }
+    .workspace footer :global(.player) {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      width: 100%;
+    }
+    .workspace footer :global(.top) {
+      display: flex;
+      flex: 1;
+      min-width: 0;
+    }
+    .workspace footer :global(.bottom) {
+      display: flex;
+      flex: 1;
+      min-width: 0;
+      justify-content: flex-end;
+      gap: 18px;
+    }
+    .workspace footer :global(.play) {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+    }
+    .workspace footer :global(.bottom > button) {
+      flex: 0 1 190px;
+    }
+    .workspace footer :global(.volume) {
+      flex: 0 0 220px;
+    }
+    .workspace footer :global(.bottom :global(.volume > span)) {
+      display: none;
+    }
+    .workspace footer {
+      min-height: 76px;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      padding: 10px 24px;
     }
     .layout:not(.mobile) .mobile-player {
       display: none;

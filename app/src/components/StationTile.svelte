@@ -6,9 +6,47 @@
   let {
     station,
     onclick,
+    ondetails,
     playing = false,
-  }: { station: Station; onclick: () => void; playing?: boolean } = $props();
+  }: {
+    station: Station;
+    onclick: () => void;
+    ondetails?: () => void;
+    playing?: boolean;
+  } = $props();
   let logoResult = $state<string | undefined>();
+  let pressTimer: number | undefined;
+  let pressOrigin: { x: number; y: number } | undefined;
+  let longPressed = false;
+  function clearPress() {
+    if (pressTimer !== undefined) window.clearTimeout(pressTimer);
+    pressTimer = undefined;
+  }
+  function startPress(event: PointerEvent) {
+    if (!ondetails || event.button !== 0) return;
+    pressOrigin = { x: event.clientX, y: event.clientY };
+    longPressed = false;
+    pressTimer = window.setTimeout(() => {
+      longPressed = true;
+      ondetails();
+    }, 500);
+  }
+  function movePress(event: PointerEvent) {
+    if (
+      pressOrigin &&
+      Math.hypot(event.clientX - pressOrigin.x, event.clientY - pressOrigin.y) >
+        8
+    )
+      clearPress();
+  }
+  function activate() {
+    if (longPressed) {
+      longPressed = false;
+      return;
+    }
+    onclick();
+  }
+
   $effect(() => {
     let active = true;
     api.logo(station.url).then((result) => {
@@ -23,11 +61,29 @@
   let ring = $derived(mixColor(logoColor, "#161925", 0.3));
 </script>
 
-<button
+<div
+  role="button"
+  tabindex="0"
+  onkeydown={(event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onclick();
+    }
+  }}
+  onpointerdown={startPress}
+  onpointermove={movePress}
+  onpointerup={clearPress}
+  onpointercancel={clearPress}
+  oncontextmenu={(event) => {
+    if (ondetails) {
+      event.preventDefault();
+      ondetails();
+    }
+  }}
   class:playing
   class="tile"
   style={`--tile-bg:${tint};--tile-ring:${ring}`}
-  {onclick}
+  onclick={activate}
 >
   <StationLogo {station} /><span class="title">
     {station.name}
@@ -45,11 +101,25 @@
         /><rect x="13" y="4" width="3" height="10" rx="1" />
       </svg>
     </span>{/if}
-</button>
+  {#if ondetails}<button
+      class="more"
+      aria-label={`Details van ${station.name}`}
+      onclick={(event) => {
+        event.stopPropagation();
+        ondetails();
+      }}
+    >
+      …
+    </button>{/if}
+</div>
 
 <style>
   .tile {
     position: relative;
+    cursor: pointer;
+    user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: pan-y;
     min-height: 112px;
     padding: 14px;
     display: flex;
@@ -60,6 +130,22 @@
     background: var(--tile-bg);
     border: 1.5px solid var(--tile-ring);
     border-radius: 16px;
+  }
+  .more {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 50%;
+    background: #11131dcc;
+    cursor: pointer;
+    display: none;
+  }
+  .tile:hover .more,
+  .more:focus-visible {
+    display: block;
   }
   .tile.playing {
     border-color: #ffb347;

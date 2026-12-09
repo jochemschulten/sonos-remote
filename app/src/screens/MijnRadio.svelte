@@ -7,6 +7,7 @@
     stations,
     recent,
     onplay,
+    ondetails,
     onadd,
     onreorder,
     playingUrl,
@@ -17,6 +18,7 @@
     stations: Station[];
     recent: Station[];
     onplay: (s: Station) => void;
+    ondetails: (s: Station) => void;
     onadd: () => void;
     onreorder: () => void;
     playingUrl?: string;
@@ -43,6 +45,7 @@
       {station}
       playing={station.url === playingUrl}
       onclick={() => onplay(station)}
+      ondetails={() => ondetails(station)}
     />{/each}<button class="add" onclick={onadd}>
     <span>＋</span>Toevoegen
   </button>
@@ -53,6 +56,7 @@
       {station}
       playing={station.url === playingUrl}
       onclick={() => onplay(station)}
+      ondetails={() => ondetails(station)}
       action={() =>
         favorites.some((item) => item.id === station.id)
           ? onremovefavorite(station.id)
@@ -113,7 +117,7 @@
       gap: 0 24px;
     }
     .grid {
-      grid-template-columns: repeat(auto-fill, 108px);
+      grid-template-columns: repeat(auto-fill, 140px);
       gap: 12px;
     }
   }

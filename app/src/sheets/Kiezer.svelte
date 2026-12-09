@@ -11,6 +11,8 @@
     value,
     onselect,
     onclose,
+    onfavorite,
+    favorited,
   }: {
     mode: "alarm" | "schedule";
     favorites: Station[];
@@ -19,6 +21,8 @@
     value: Station | null;
     onselect: (s: Station | null) => void;
     onclose: () => void;
+    onfavorite: (station: Station) => void;
+    favorited: (station: Station) => boolean;
   } = $props();
   let query = $state("");
   let input: HTMLInputElement;
@@ -50,17 +54,39 @@
       </span>{/if}
   </button>{/if}
 {#if !query}<h3>Mijn zenders</h3>{/if}
-{#each results as station (station.id)}<button
+{#each results as station (station.id)}<div
+    role="button"
+    tabindex="0"
     class="row"
+    onkeydown={(event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        onselect(station);
+        onclose();
+      }
+    }}
     onclick={() => {
       onselect(station);
       onclose();
     }}
   >
-    <StationLogo {station} size={42} /><span>
+    <StationLogo {station} size={36} /><span>
       <b>{station.name}</b>{#if station.isOwn}<small>Eigen stream</small>{/if}
     </span>{#if value?.id === station.id}<span class="check">✓</span>{/if}
-  </button>{/each}
+    <button
+      class="star"
+      aria-label={favorited(station)
+        ? "Verwijderen uit Mijn zenders"
+        : "Toevoegen aan Mijn zenders"}
+      aria-pressed={favorited(station)}
+      onclick={(event) => {
+        event.stopPropagation();
+        onfavorite(station);
+      }}
+    >
+      {favorited(station) ? "★" : "☆"}
+    </button>
+  </div>{/each}
 {#if !query && recent.length}<h3>Recent</h3>
   {#each recent as station (station.id)}{#if !favorites.some((item) => item.id === station.id)}<button
         class="row"
@@ -93,8 +119,9 @@
     outline: 0;
   }
   .row {
+    cursor: pointer;
     width: 100%;
-    min-height: 60px;
+    min-height: 52px;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -125,6 +152,18 @@
     font-size: 13px;
     color: var(--muted);
     margin: 18px 0 4px;
+  }
+  .star {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    cursor: pointer;
+    margin-left: auto;
+    width: 36px;
+    text-align: center;
+    color: var(--amber);
+    font-size: 22px;
+    cursor: pointer;
   }
   .check {
     color: var(--amber);
