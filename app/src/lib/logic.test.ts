@@ -38,6 +38,14 @@ describe("interface helpers", () => {
       "California · Nederland",
     );
     expect(nowPlayingText("Live concert", station)).toBe("Live concert");
+    expect(
+      nowPlayingText("listen.mp3", {
+        ...station,
+        tags: "",
+        country: "The United Kingdom Of Great Britain And Northern Ireland",
+        countrycode: "GB",
+      }),
+    ).toBe("Verenigd Koninkrijk");
   });
   it("ignores bitrate and parenthetical words in initials", () => {
     expect(stationInitials("Radio Paradise Mellow Mix 192k")).toBe("RP");

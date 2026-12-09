@@ -66,7 +66,7 @@
   aside {
     width: 244px;
     flex: none;
-    padding: 20px 14px;
+    padding: calc(20px + var(--titlebar)) 14px 20px;
     background: var(--panel);
     border-right: 1px solid #1d2030;
     display: flex;
@@ -127,11 +127,16 @@
   .speaker span {
     display: grid;
     gap: 3px;
+    min-width: 0;
   }
   .speaker b {
     font-size: 14px;
   }
   small {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--dim);
     font-size: 12px;
   }

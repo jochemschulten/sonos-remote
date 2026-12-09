@@ -1,4 +1,5 @@
 :root {
+  --titlebar: 0px;
   color-scheme: dark;
 }
 :root {
@@ -85,4 +86,8 @@ a {
 *::-webkit-scrollbar-thumb {
   background: #34394b;
   border-radius: 8px;
+}
+
+:root.mac-titlebar {
+  --titlebar: 28px;
 }

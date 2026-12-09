@@ -127,7 +127,7 @@
   }
   .bottom {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: auto auto minmax(0, 1fr);
     align-items: center;
     gap: 8px;
   }
@@ -148,6 +148,9 @@
   .bottom :global(.volume > span) {
     display: none;
   }
+  .bottom > :global(svg) {
+    color: var(--muted);
+  }
   .bottom i {
     width: 8px;
     height: 8px;
@@ -155,9 +158,6 @@
     background: #4ade80;
   }
   @media (max-width: 899px) {
-    .bottom {
-      grid-template-columns: auto minmax(0, 1fr);
-    }
     .bottom :global(.volume) {
       max-width: 100%;
     }

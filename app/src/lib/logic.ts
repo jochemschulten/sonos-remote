@@ -1,4 +1,5 @@
 import type { Recurrence, Station } from "./types";
+import { countryName } from "./country";
 
 export const isMobileWidth = (width: number) => width < 900;
 export function stationGenre(station: Station): string {
@@ -15,7 +16,11 @@ export function stationGenres(station: Station): string[] {
 export function stationMeta(station: Station, discovery = false): string {
   if (discovery)
     return `${stationGenre(station)} · ${station.codec || "MP3"} ${station.bitrate || 128} kbps`;
-  return `${stationGenre(station)} · ${station.country || station.countrycode}`;
+  const country = station.countrycode
+    ? countryName(station.countrycode, station.country)
+    : station.country;
+  const genre = station.tags.trim() ? stationGenre(station) : "";
+  return [genre, country].filter(Boolean).join(" · ");
 }
 export function nowPlayingText(
   title: string | undefined,

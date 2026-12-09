@@ -289,6 +289,7 @@
     <p>We zoeken Sonos-speakers op je netwerk.</p>
   </main>
 {:else}
+  <div class="titlebar-drag" data-tauri-drag-region></div>
   <div class:mobile class="layout">
     {#if !mobile}<Sidebar
         {active}
@@ -456,6 +457,18 @@
   </Sheet>{/if}
 
 <style>
+  /* Sleepstrook voor het macOS-venster zonder titelbalk; elders onzichtbaar. Vangt bewust kliks:
+     de inhoud eronder begint pas onder --titlebar. */
+  .titlebar-drag {
+    display: none;
+  }
+  :global(.mac-titlebar) .titlebar-drag {
+    display: block;
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: var(--titlebar);
+    z-index: 5;
+  }
   .layout {
     height: 100dvh;
     display: flex;
@@ -532,7 +545,7 @@
     min-height: 0;
     flex: 1;
     overflow: auto;
-    padding: 16px;
+    padding: calc(16px + var(--titlebar)) 16px 16px;
   }
   .layout.mobile .mobile-player,
   .layout.mobile :global(nav) {
@@ -596,7 +609,7 @@
   }
   @media (min-width: 900px) {
     .content {
-      padding: 24px 32px 150px;
+      padding: calc(24px + var(--titlebar)) 32px 150px;
     }
     .workspace footer :global(.player) {
       position: relative;

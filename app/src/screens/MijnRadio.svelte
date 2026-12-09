@@ -127,7 +127,7 @@
       gap: 12px;
     }
   }
-  @media (max-width: 500px) {
+  @media (max-width: 899px) {
     .mobile-head {
       display: flex;
       align-items: center;

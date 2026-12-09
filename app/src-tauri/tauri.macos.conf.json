@@ -1,1 +1,16 @@
-{"app":{"windows":[{"titleBarStyle":"Overlay","hiddenTitle":true}]}}
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "SonoRadio",
+        "width": 1100,
+        "height": 760,
+        "minWidth": 380,
+        "minHeight": 640,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      }
+    ]
+  }
+}
