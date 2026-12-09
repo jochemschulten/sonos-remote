@@ -9,8 +9,13 @@ fn read_only_sonos_checks() {
             .await
             .unwrap();
         assert!(d.status().is_success());
-        let _ = sonoradio_lib::sonos::topology::groups(&ip).await.unwrap();
-        let _ = sonoradio_lib::sonos::soap::get_volume(&ip).await.unwrap();
-        let _ = sonoradio_lib::sonos::alarms::list(&ip).await.unwrap();
+        let groups = sonoradio_lib::sonos::topology::groups(&ip).await.unwrap();
+        println!("groups: {groups:#?}");
+        let volume = sonoradio_lib::sonos::soap::get_group_volume(&ip)
+            .await
+            .unwrap();
+        println!("group volume: {volume}");
+        let now_playing = sonoradio_lib::sonos::soap::now_playing(&ip).await.unwrap();
+        println!("now playing: {now_playing:#?}");
     });
 }

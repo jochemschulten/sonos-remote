@@ -44,3 +44,5 @@ Alarminvoer gebruikt `CreateAlarmInput` met `startTime`, `duration`, `recurrence
 Catalogusdownload gebruikt de 10.000 populairste stations via `/json/stations/search`, filtert ongeldige codecs/HLS en gebruikt een lichte mirrorprobe (5 s) gevolgd door een downloadtimeout van 90 s. Een zoekopdracht combineert lokale FTS-resultaten met live resultaten, met ontdubbeling op stationuuid en URL.
 
 Recurrence accepteert `ONCE`, `DAILY`, `WEEKDAYS`, `WEEKENDS` en `ON_<dagcijfers>` (0=zondag t/m 6=zaterdag, bijvoorbeeld `ON_135`). `recent` bevat maximaal één item per station-id en zet opnieuw afgespeelde zenders bovenaan.
+
+`groups` parseert de escaped `ZoneGroupState`-XML die Sonos in de SOAP-response teruggeeft en retourneert alleen zichtbare groepsleden. De UI gebruikt de groep waarin de geselecteerde speaker zit voor `checkedIps`, en haalt playbackstatus plus groepsvolume op iedere drie seconden op zolang het venster zichtbaar is. `my_stations` seedt bij de eerste lege start een vaste Nederlandse selectie uit `curated.rs`; de `seeded`-KV-vlag voorkomt opnieuw vullen nadat de gebruiker alles heeft verwijderd.

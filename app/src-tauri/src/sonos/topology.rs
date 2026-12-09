@@ -48,7 +48,7 @@ fn elements<'a>(xml: &'a str, name: &str) -> Vec<&'a str> {
 
 /// Parses the escaped ZoneGroupState payload, excluding bonded invisible devices.
 pub fn parse(xml: &str) -> Vec<ZoneGroup> {
-    let decoded = unesc(&unesc(xml));
+    let decoded = unesc(xml);
     let mut result = Vec::new();
     let mut rest = decoded.as_str();
     while let Some(start) = rest.find("<ZoneGroup ") {
@@ -138,7 +138,7 @@ pub async fn groups(ip: &str) -> Result<Vec<ZoneGroup>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const FIXTURE: &str = "&amp;lt;ZoneGroups&amp;gt;&amp;lt;ZoneGroup Coordinator=\"RINCON_A\"&amp;gt;&amp;lt;ZoneGroupMember UUID=\"RINCON_A\" ZoneName=\"Living\" Location=\"http://192.168.1.2:1400/xml\"/&amp;gt;&amp;lt;ZoneGroupMember UUID=\"RINCON_B\" ZoneName=\"Kitchen\" Location=\"http://192.168.1.3:1400/xml\"/&amp;gt;&amp;lt;ZoneGroupMember UUID=\"RINCON_SUB\" ZoneName=\"Sub\" Invisible=\"1\"/&amp;gt;&amp;lt;/ZoneGroup&amp;gt;&amp;lt;ZoneGroup Coordinator=\"RINCON_C\"&amp;gt;&amp;lt;ZoneGroupMember UUID=\"RINCON_C\" ZoneName=\"Office\" Location=\"http://192.168.1.4:1400/xml\"/&amp;gt;&amp;lt;/ZoneGroup&amp;gt;&amp;lt;/ZoneGroups&amp;gt;";
+    const FIXTURE: &str = "&lt;ZoneGroupState&gt;&lt;ZoneGroups&gt;&lt;ZoneGroup Coordinator=\"RINCON_A\" ID=\"1\"&gt;&lt;ZoneGroupMember UUID=\"RINCON_A\" ZoneName=\"Living\" Location=\"http://192.168.1.2:1400/xml\"/&gt;&lt;ZoneGroupMember UUID=\"RINCON_B\" ZoneName=\"Kitchen\" Location=\"http://192.168.1.3:1400/xml\"/&gt;&lt;ZoneGroupMember UUID=\"RINCON_SUB\" ZoneName=\"Sub\" Invisible=\"1\"/&gt;&lt;/ZoneGroup&gt;&lt;ZoneGroup Coordinator=\"RINCON_C\" ID=\"2\"&gt;&lt;ZoneGroupMember UUID=\"RINCON_C\" ZoneName=\"Office\" Location=\"http://192.168.1.4:1400/xml\"/&gt;&lt;/ZoneGroup&gt;&lt;/ZoneGroups&gt;&lt;/ZoneGroupState&gt;";
     #[test]
     fn parses_grouped_and_standalone_speakers_and_ignores_satellites() {
         let groups = parse(FIXTURE);

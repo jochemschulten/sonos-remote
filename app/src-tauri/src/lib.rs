@@ -245,6 +245,7 @@ fn check_stream(url: String) -> Result<streamcheck::StreamInfo, String> {
 }
 #[tauri::command]
 fn my_stations() -> Result<Vec<catalog::Station>, String> {
+    library::seed_if_needed()?;
     library::my_stations()
 }
 #[tauri::command]

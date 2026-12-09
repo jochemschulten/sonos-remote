@@ -1,7 +1,7 @@
 //! Persistent combined favourites and user supplied streams.
 
 use crate::catalog::Station;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
 fn decode(row: &rusqlite::Row<'_>) -> rusqlite::Result<Station> {
     Ok(Station {
@@ -29,6 +29,53 @@ pub fn recent_in(connection: &Connection) -> rusqlite::Result<Vec<Station>> {
     let mut statement = connection.prepare("SELECT s.id,s.name,s.url,s.country,s.countrycode,s.tags,s.favicon,s.codec,s.bitrate,0 FROM recent r JOIN (SELECT id,name,url,country,countrycode,tags,favicon,codec,bitrate FROM stations UNION ALL SELECT id,name,url,country,countrycode,tags,favicon,codec,bitrate FROM my_stations WHERE id NOT IN (SELECT id FROM stations)) s ON s.id=r.id ORDER BY r.played_at DESC LIMIT 10")?;
     let rows = statement.query_map([], decode)?;
     rows.collect()
+}
+
+/// Seeds curated Dutch stations once, and only when the user's list is empty.
+pub fn seed_if_needed_in(connection: &Connection) -> rusqlite::Result<()> {
+    let transaction = connection.unchecked_transaction()?;
+    let seeded: Option<String> = transaction
+        .query_row("SELECT value FROM kv WHERE key='seeded'", [], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    if seeded.is_some() {
+        return Ok(());
+    }
+
+    let count: i64 =
+        transaction.query_row("SELECT count(*) FROM my_stations", [], |row| row.get(0))?;
+    if count == 0 {
+        let preferred = [
+            "NPO Radio 1",
+            "NPO Radio 2",
+            "NPO 3FM",
+            "NPO Radio 4",
+            "Qmusic",
+            "Radio 538",
+            "Sky Radio",
+            "100% NL",
+            "Sublime",
+            "Radio 10",
+        ];
+        let curated = crate::curated::stations();
+        let mut position = 0;
+        for name in preferred {
+            if let Some(station) = curated.iter().find(|station| station.name == name) {
+                transaction.execute(
+                    "INSERT OR IGNORE INTO my_stations(id,position,is_own,name,url,country,countrycode,tags,favicon,codec,bitrate) VALUES(?1,?2,0,?3,?4,?5,?6,?7,?8,?9,?10)",
+                    params![station.id, position, station.name, station.url, station.country, station.countrycode, station.tags, station.favicon, station.codec, station.bitrate],
+                )?;
+                position += 1;
+            }
+        }
+    }
+    transaction.execute("INSERT INTO kv(key,value) VALUES('seeded','1')", [])?;
+    transaction.commit()
+}
+
+pub fn seed_if_needed() -> Result<(), String> {
+    crate::db::with(seed_if_needed_in).map_err(|error| error.to_string())
 }
 
 pub fn my_stations() -> Result<Vec<Station>, String> {
@@ -151,5 +198,19 @@ mod tests {
         );
         remove_in(&connection, "2").unwrap();
         assert_eq!(list_in(&connection).unwrap().len(), 11);
+    }
+
+    #[test]
+    fn seeds_curated_stations_once_and_preserves_a_cleared_list() {
+        let connection = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&connection).unwrap();
+        seed_if_needed_in(&connection).unwrap();
+        let first = list_in(&connection).unwrap();
+        assert!(!first.is_empty());
+        assert_eq!(first[0].name, "NPO Radio 1");
+        assert!(first.iter().any(|station| station.name == "NPO Radio 2"));
+        connection.execute("DELETE FROM my_stations", []).unwrap();
+        seed_if_needed_in(&connection).unwrap();
+        assert!(list_in(&connection).unwrap().is_empty());
     }
 }
