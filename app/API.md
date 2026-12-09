@@ -1,0 +1,35 @@
+# SonoRadio Rust API (Tauri invoke)
+
+Alle object keys zijn `camelCase`. Fouten worden als Tauri-command errors teruggegeven. Discovery zendt `speakers-updated` met `Speaker[]`.
+
+| Command | Argumenten | Return |
+|---|---|---|
+| `discover` | geen | `Speaker[]` |
+| `speakers` | geen | `Speaker[]` |
+| `groups` | `ip` | `ZoneGroup[]` |
+| `play_station` | `ip,url,title` | `void` |
+| `stop` | `ip` | `void` |
+| `now_playing` | `ip` | `NowPlaying` |
+| `get_volume` / `get_group_volume` | `ip` | `number` |
+| `set_volume` / `set_group_volume` | `ip,volume` | `void` |
+| `join` | `ip,coordinatorUuid` | `void` |
+| `leave` | `ip` | `void` |
+| `catalog_status` | geen | status object |
+| `catalog_refresh` | geen | `void` |
+| `search` | `query,country?,tag?,sort?` | `Station[]` |
+| `countries` / `tags` | geen | `string[]` |
+| `my_stations` / `recent` | geen | `Station[]` |
+| `add_favorite` / `add_own_stream` / `update_own_stream` | `station` | `void` |
+| `remove_favorite` | `id` | `void` |
+| `reorder_my_stations` | `ids:string[]` | `void` |
+| `check_stream` | `url` | stream info |
+| `list_alarms` | `ip` | `Alarm[]` |
+| `create_alarm` | `ip,input` | alarm id |
+| `update_alarm` | `ip,id,input` | `void` |
+| `delete_alarm` | `ip,id` | `void` |
+| `get_schedule` | `uuid` | `Schedule` |
+| `save_schedule` | `uuid,schedule` | `void` |
+| `cleanup_schedule` | `ip,uuid` | `void` |
+| `logo` | `url` | `{path,color}` |
+
+Types and typed invoke wrappers live in `src/lib/types.ts` and `src/lib/api.ts`.
