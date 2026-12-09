@@ -2,6 +2,7 @@
   import type { Station } from "../lib/types";
   import StationLogo from "../components/StationLogo.svelte";
   import { countryName } from "../lib/country";
+  import { stationGenres } from "../lib/logic";
   let {
     station,
     favorite,
@@ -15,9 +16,7 @@
     onfavorite: () => void;
     onedit?: () => void;
   } = $props();
-  const genres = $derived(
-    station.tags.split(/[ ,]+/).filter(Boolean).slice(0, 8),
-  );
+  const genres = $derived(stationGenres(station));
 </script>
 
 <div class="detail">

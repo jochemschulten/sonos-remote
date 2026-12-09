@@ -10,7 +10,9 @@
     | "chevron"
     | "moon"
     | "music"
-    | "close";
+    | "close"
+    | "more"
+    | "volume";
   let { name, size = 20 }: { name: Name; size?: number } = $props();
   const paths: Record<Name, string> = {
     radio:
@@ -28,6 +30,8 @@
     music:
       "M9 18V5l12-2v13M9 18a3 3 0 1 1-3-3c1.66 0 3 1.34 3 3Zm12-2a3 3 0 1 1-3-3c1.66 0 3 1.34 3 3Z",
     close: "m18 6-12 12M6 6l12 12",
+    more: "M5 12h.01M12 12h.01M19 12h.01",
+    volume: "M11 5 6 9H3v6h3l5 4V5Zm4 4a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12",
   };
 </script>
 

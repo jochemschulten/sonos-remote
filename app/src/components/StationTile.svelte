@@ -2,7 +2,8 @@
   import type { Station } from "../lib/types";
   import { api } from "../lib/api";
   import StationLogo from "./StationLogo.svelte";
-  import { mixColor, stationColor } from "../lib/logic";
+  import Icon from "./Icon.svelte";
+  import { createLongPress, mixColor, stationColor } from "../lib/logic";
   let {
     station,
     onclick,
@@ -15,36 +16,16 @@
     playing?: boolean;
   } = $props();
   let logoResult = $state<string | undefined>();
-  let pressTimer: number | undefined;
-  let pressOrigin: { x: number; y: number } | undefined;
-  let longPressed = false;
-  function clearPress() {
-    if (pressTimer !== undefined) window.clearTimeout(pressTimer);
-    pressTimer = undefined;
-  }
+  const press = createLongPress(() => ondetails?.());
   function startPress(event: PointerEvent) {
-    if (!ondetails || event.button !== 0) return;
-    pressOrigin = { x: event.clientX, y: event.clientY };
-    longPressed = false;
-    pressTimer = window.setTimeout(() => {
-      longPressed = true;
-      ondetails();
-    }, 500);
+    if (ondetails && event.button === 0)
+      press.start(event.clientX, event.clientY);
   }
   function movePress(event: PointerEvent) {
-    if (
-      pressOrigin &&
-      Math.hypot(event.clientX - pressOrigin.x, event.clientY - pressOrigin.y) >
-        8
-    )
-      clearPress();
+    press.move(event.clientX, event.clientY);
   }
   function activate() {
-    if (longPressed) {
-      longPressed = false;
-      return;
-    }
-    onclick();
+    if (!press.consumeClick()) onclick();
   }
 
   $effect(() => {
@@ -72,8 +53,8 @@
   }}
   onpointerdown={startPress}
   onpointermove={movePress}
-  onpointerup={clearPress}
-  onpointercancel={clearPress}
+  onpointerup={() => press.end()}
+  onpointercancel={() => press.cancel()}
   oncontextmenu={(event) => {
     if (ondetails) {
       event.preventDefault();
@@ -109,7 +90,7 @@
         ondetails();
       }}
     >
-      …
+      <Icon name="more" size={18} />
     </button>{/if}
 </div>
 

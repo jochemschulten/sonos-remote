@@ -3,6 +3,7 @@
   import StationLogo from "./StationLogo.svelte";
   import VolumeSlider from "./VolumeSlider.svelte";
   import Icon from "./Icon.svelte";
+  import { nowPlayingText } from "../lib/logic";
   let {
     playing,
     station,
@@ -40,7 +41,9 @@
       </strong><span>
         {playing?.artist && playing?.title
           ? `${playing.artist} · ${playing.title}`
-          : playing?.title || "Kies een zender om te beginnen"}
+          : playing?.title && station
+            ? nowPlayingText(playing.title, station)
+            : "Kies een zender om te beginnen"}
       </span>
     </div>
     <button
@@ -68,7 +71,7 @@
   <div class="bottom">
     <button onclick={onRooms}>
       <i></i><span>{roomName}</span><Icon name="chevron" size={16} />
-    </button><VolumeSlider
+    </button><Icon name="volume" size={18} /><VolumeSlider
       label="Groepsvolume"
       value={volume}
       onchange={onvolume}

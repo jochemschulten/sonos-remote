@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { isMobileWidth, mixColor, stationInitials, tintColor } from "./logic";
+import { describe, expect, it, vi } from "vitest";
+import {
+  createLongPress,
+  isMobileWidth,
+  mixColor,
+  nowPlayingText,
+  stationGenre,
+  stationInitials,
+  tintColor,
+} from "./logic";
 describe("interface helpers", () => {
   it("uses the 900 pixel layout breakpoint", () => {
     expect(isMobileWidth(899)).toBe(true);
@@ -13,6 +21,28 @@ describe("interface helpers", () => {
     expect(stationInitials("Qmusic")).toBe("Q");
     expect(stationInitials("BBC Radio 6 Music")).toBe("R6");
     expect(stationInitials("  jazz  ")).toBe("J");
+  });
+  it("normalizes station genre and now playing metadata", () => {
+    const station = {
+      id: "x",
+      name: "Radio X",
+      url: "x",
+      country: "Nederland",
+      countrycode: "NL",
+      tags: " california,rock",
+      codec: "MP3",
+      bitrate: 128,
+    };
+    expect(stationGenre(station)).toBe("California");
+    expect(nowPlayingText("listen.mp3", station)).toBe(
+      "California · Nederland",
+    );
+    expect(nowPlayingText("Live concert", station)).toBe("Live concert");
+  });
+  it("ignores bitrate and parenthetical words in initials", () => {
+    expect(stationInitials("Radio Paradise Mellow Mix 192k")).toBe("RP");
+    expect(stationInitials("NPO Radio 2")).toBe("R2");
+    expect(stationInitials("NPO 3FM")).toBe("3FM");
   });
   it("tints a logo color over the panel background", () => {
     expect(tintColor("#ffffff")).toBe("#3b3e48");
@@ -61,5 +91,22 @@ describe("alarm and schedule helpers", () => {
     expect(
       sortPickerResults([cat, own], [], [], "jazz").map((s) => s.id),
     ).toEqual(["own", "cat"]);
+  });
+});
+
+describe("long press", () => {
+  it("triggers at 500ms, cancels after movement and suppresses click", async () => {
+    vi.useFakeTimers();
+    const fn = vi.fn();
+    const press = createLongPress(fn);
+    press.start(0, 0);
+    vi.advanceTimersByTime(500);
+    expect(fn).toHaveBeenCalledOnce();
+    expect(press.consumeClick()).toBe(true);
+    press.start(0, 0);
+    press.move(9, 0);
+    vi.advanceTimersByTime(600);
+    expect(fn).toHaveBeenCalledOnce();
+    vi.useRealTimers();
   });
 });

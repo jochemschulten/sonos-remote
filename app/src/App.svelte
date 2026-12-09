@@ -35,6 +35,8 @@
   let streamUrl = $state("");
   let streamName = $state("");
   let streamMessage = $state("");
+  let streamCodec = $state("");
+  let streamBitrate = $state<number | undefined>();
   let volume = $state(0);
   let volumeInteracting = $state(false);
   let volumeTimer: number | undefined;
@@ -157,6 +159,15 @@
       country: "",
       countrycode: "",
       tags: "",
+      codec: streamCodec || undefined,
+      bitrate: streamBitrate,
+      ...(detailStation?.id === editStreamId
+        ? {
+            codec: detailStation.codec,
+            bitrate: detailStation.bitrate,
+            homepage: detailStation.homepage,
+          }
+        : {}),
       isOwn: true,
     };
     if (editStreamId) await api.updateOwnStream(station);
@@ -168,6 +179,8 @@
   async function testStream() {
     try {
       const info = await api.checkStream(streamUrl);
+      streamCodec = info.codec || "";
+      streamBitrate = info.bitrate;
       streamMessage = `Stream herkend: ${info.codec || info.contentType}${info.bitrate ? `, ${info.bitrate} kbps` : ""}`;
       if (selected) {
         await api.playStation(
@@ -316,6 +329,8 @@
               editStreamId = null;
               streamUrl = "";
               streamName = "";
+              streamCodec = "";
+              streamBitrate = undefined;
               sheet = "add";
               streamMessage = "";
             }}
@@ -402,6 +417,9 @@
         editStreamId = detailStation!.id;
         streamUrl = detailStation!.url;
         streamName = detailStation!.name;
+        streamCodec = detailStation!.codec || "";
+        streamBitrate = detailStation!.bitrate;
+        streamMessage = "";
         sheet = "add";
       }}
     />
