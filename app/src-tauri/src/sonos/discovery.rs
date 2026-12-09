@@ -54,9 +54,9 @@ fn local_subnet() -> Option<[u8; 3]> {
     }
 }
 
-async fn subnet_scan() -> Vec<Speaker> {
+async fn subnet_scan(found: tokio::sync::mpsc::UnboundedSender<Speaker>) {
     let Some(subnet) = local_subnet() else {
-        return Vec::new();
+        return;
     };
     let semaphore = Arc::new(Semaphore::new(64));
     let mut tasks = tokio::task::JoinSet::new();
@@ -71,16 +71,14 @@ async fn subnet_scan() -> Vec<Speaker> {
             check_speaker(&ip).await
         });
     }
-    let mut found = Vec::new();
     while let Some(result) = tasks.join_next().await {
         if let Ok(Some(speaker)) = result {
-            found.push(speaker);
+            let _ = found.send(speaker);
         }
     }
-    found
 }
 
-async fn ssdp_scan() -> Vec<Speaker> {
+async fn ssdp_scan(found: tokio::sync::mpsc::UnboundedSender<Speaker>) {
     let responses = tokio::task::spawn_blocking(|| {
         let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
         socket.set_read_timeout(Some(Duration::from_millis(250))).ok()?;
@@ -126,13 +124,11 @@ async fn ssdp_scan() -> Vec<Speaker> {
             })
         });
     }
-    let mut found = Vec::new();
     while let Some(result) = tasks.join_next().await {
         if let Ok(Some(speaker)) = result {
-            found.push(speaker);
+            let _ = found.send(speaker);
         }
     }
-    found
 }
 
 /// Merges discoveries by UUID and IP, replacing stale cached identity on IP reuse.
@@ -196,11 +192,15 @@ where
             callback(&current);
         }
     }
-    let (ssdp, subnet) = tokio::join!(ssdp_scan(), subnet_scan());
-    for speaker in ssdp.into_iter().chain(subnet) {
+    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    let ssdp = tokio::spawn(ssdp_scan(sender.clone()));
+    let subnet = tokio::spawn(subnet_scan(sender.clone()));
+    drop(sender);
+    while let Some(speaker) = receiver.recv().await {
         current = merge_speakers(&current, &[speaker]);
         callback(&current);
     }
+    let _ = tokio::join!(ssdp, subnet);
     Ok(current)
 }
 
