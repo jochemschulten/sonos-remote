@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Zender of eigen stream toevoegen (mobiel)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0d0e16}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:#ffb347}a:hover{color:#ffc978}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#07080d;color:#eef0f6;font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden">
+  <div role="dialog" aria-label="Toevoegen aan Mijn zenders" style="box-sizing:border-box;background:#11131d;border-top:1px solid #2a2e40;border-radius:24px 24px 0 0;padding:8px 16px 24px 16px;display:flex;flex-direction:column;gap:16px">
+    <div style="width:40px;height:5px;border-radius:3px;background:#343950;align-self:center"></div>
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <h1 style="margin:0;font-size:20px;font-weight:700;letter-spacing:-0.3px">Toevoegen</h1>
+      <a href="Main.dc.html" aria-label="Sluiten" style="width:44px;height:44px;border-radius:50%;background:#1b1f2e;display:grid;place-items:center;color:#c9cde0">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+      </a>
+    </div>
+
+    <div role="tablist" aria-label="Soort" style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:4px;padding:4px;border-radius:14px;background:#171a27;border:1px solid #2a2e40">
+      <a href="Ontdek.dc.html" role="tab" aria-selected="false" style="min-height:40px;border-radius:10px;display:grid;place-items:center;color:#9aa0b8;font-size:14px;font-weight:600;text-decoration:none">Zoek zender</a>
+      <button role="tab" aria-selected="true" style="min-height:40px;border:0;border-radius:10px;background:#2a2e40;color:#eef0f6;font-size:14px;font-weight:600">Eigen stream</button>
+    </div>
+
+    <label style="display:flex;flex-direction:column;gap:6px">
+      <span style="font-size:13px;font-weight:600;color:#9aa0b8">Stream-adres</span>
+      <input type="url" value="http://nas.local:8000/radio.mp3" onChange="{{noop}}" style="height:50px;box-sizing:border-box;padding:0 14px;border-radius:14px;background:#171a27;border:1px solid #2a2e40;color:#eef0f6;font:inherit;font-size:15px;outline:none">
+    </label>
+    <label style="display:flex;flex-direction:column;gap:6px">
+      <span style="font-size:13px;font-weight:600;color:#9aa0b8">Naam</span>
+      <input type="text" value="NAS-stream" onChange="{{noop}}" style="height:50px;box-sizing:border-box;padding:0 14px;border-radius:14px;background:#171a27;border:1px solid #2a2e40;color:#eef0f6;font:inherit;font-size:15px;outline:none">
+    </label>
+
+    <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;background:#13241a;border:1px solid #23503a">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+      <div style="flex:1">
+        <div style="font-size:14px;font-weight:600">Speelt op Woonkamer</div>
+        <div style="font-size:12px;color:#a7d8b8">MP3, 192 kbps. Hoorde je hem?</div>
+      </div>
+      <button style="min-height:40px;padding:0 12px;border-radius:999px;border:1px solid #2f6a4a;background:transparent;color:#d4f0dd;font-size:13px;font-weight:600">Stop test</button>
+    </div>
+
+    <p style="margin:0;font-size:13px;color:#9aa0b8;line-height:1.45">Sonos speelt MP3 en AAC. Een HLS-stream (.m3u8) werkt niet.</p>
+
+    <a href="Main.dc.html" style="min-height:52px;border-radius:14px;background:#ffb347;color:#1a1205;display:grid;place-items:center;font-size:16px;font-weight:700;text-decoration:none">Opslaan in Mijn zenders</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { noop: function () {} };
+  }
+}
+</script>
+</body>
+</html>
