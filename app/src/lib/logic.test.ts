@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMobileWidth, stationInitials, tintColor } from "./logic";
+import { isMobileWidth, mixColor, stationInitials, tintColor } from "./logic";
 describe("interface helpers", () => {
   it("uses the 900 pixel layout breakpoint", () => {
     expect(isMobileWidth(899)).toBe(true);
@@ -15,8 +15,9 @@ describe("interface helpers", () => {
     expect(stationInitials("  jazz  ")).toBe("J");
   });
   it("tints a logo color over the panel background", () => {
-    expect(tintColor("#ffffff")).toBe("#373737");
-    expect(tintColor("bad")).toBe("#242735");
+    expect(tintColor("#ffffff")).toBe("#3b3e48");
+    expect(tintColor("bad")).toBe("#161925");
+    expect(mixColor("#a8361f", "#161925", 0.16)).toBe("#2d1e24");
   });
 });
 

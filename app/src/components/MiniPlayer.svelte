@@ -48,7 +48,21 @@
       onclick={playing?.state === "PLAYING" ? onStop : onPlay}
       aria-label={playing?.state === "PLAYING" ? "Stop" : "Afspelen"}
     >
-      <Icon name={playing?.state === "PLAYING" ? "stop" : "play"} />
+      {#if playing?.state === "PLAYING"}<svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+        </svg>{:else}<svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <path d="M8 5.5v13l11-6.5z" fill="currentColor" />
+        </svg>{/if}
     </button>
   </div>
   <div class="bottom">
@@ -99,8 +113,8 @@
     font-size: 13px;
   }
   .play {
-    width: 42px;
-    height: 42px;
+    width: 48px;
+    height: 48px;
     display: grid;
     place-items: center;
     border: 0;
@@ -110,14 +124,14 @@
   }
   .bottom {
     display: grid;
-    grid-template-columns: 1fr minmax(180px, 42%);
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
-    gap: 20px;
+    gap: 8px;
   }
   .bottom > button {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     min-width: 0;
     background: none;
     border: 0;
@@ -128,15 +142,18 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .bottom :global(.volume > span) {
+    display: none;
+  }
   .bottom i {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--amber);
+    background: #4ade80;
   }
   @media (max-width: 899px) {
     .bottom {
-      grid-template-columns: 1fr;
+      grid-template-columns: auto minmax(0, 1fr);
     }
     .bottom :global(.volume) {
       max-width: 100%;

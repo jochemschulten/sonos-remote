@@ -16,6 +16,7 @@ export type Station = {
   codec?: string;
   bitrate?: number;
   place?: string;
+  homepage?: string;
   votes?: number;
   clickcount?: number;
   isOwn?: boolean;

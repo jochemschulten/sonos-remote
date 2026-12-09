@@ -1,6 +1,56 @@
 import type { Recurrence, Station } from "./types";
 
 export const isMobileWidth = (width: number) => width < 900;
+export const stationPalette = [
+  "#a8361f",
+  "#9b2f5c",
+  "#3f4560",
+  "#2f6f4a",
+  "#1f5e8c",
+  "#6b3fa0",
+  "#8a5a12",
+  "#3c7f8c",
+  "#a33a2a",
+  "#2a5b6b",
+];
+export function stationColor(name: string): string {
+  const mockColors: Record<string, string> = {
+    "npo radio 2": "#a8361f",
+    qmusic: "#9b2f5c",
+    kink: "#3f4560",
+    "npo 3fm": "#2f6f4a",
+    "studio brussel": "#1f5e8c",
+    "radio paradise": "#6b3fa0",
+    "bnr nieuwsradio": "#8a5a12",
+    "nas-stream": "#3c7f8c",
+    "radio 538": "#a33a2a",
+    "somafm groove salad": "#2a5b6b",
+  };
+  if (mockColors[name.toLocaleLowerCase()])
+    return mockColors[name.toLocaleLowerCase()];
+  let hash = 2166136261;
+  for (const char of name.toLocaleLowerCase())
+    hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return stationPalette[(hash >>> 0) % stationPalette.length];
+}
+/** Mix two RGB colors using the same linear channel formula as the mockup. */
+export function mixColor(
+  color: string,
+  background = "#161925",
+  amount = 0.16,
+): string {
+  const first = color.replace("#", "");
+  const second = background.replace("#", "");
+  if (!/^[\da-f]{6}$/i.test(first) || !/^[\da-f]{6}$/i.test(second))
+    return background;
+  const channels = [0, 2, 4].map((index) =>
+    Math.round(
+      parseInt(first.slice(index, index + 2), 16) * amount +
+        parseInt(second.slice(index, index + 2), 16) * (1 - amount),
+    ),
+  );
+  return `#${channels.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+}
 export function stationInitials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   const hadNpo = /^npo$/i.test(words[0] ?? "");
@@ -25,18 +75,7 @@ export function stationInitials(name: string): string {
     .slice(0, 4);
 }
 export const tintColor = (hex: string, amount = 0.16) => {
-  const value = hex.replace("#", "");
-  if (!/^[\da-f]{6}$/i.test(value)) return "#242735";
-  const channels = [0, 2, 4].map((index) =>
-    Number.parseInt(value.slice(index, index + 2), 16),
-  );
-  return `#${channels
-    .map((channel) =>
-      Math.round(channel * amount + 17 * (1 - amount))
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")}`;
+  return mixColor(hex, "#161925", amount);
 };
 
 export function sortPickerResults(

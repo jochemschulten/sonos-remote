@@ -7,28 +7,48 @@
     action,
     favorited = false,
     playing = false,
+    discoveryMeta = false,
   }: {
     station: Station;
     onclick: () => void;
     action?: () => void;
     favorited?: boolean;
     playing?: boolean;
+    discoveryMeta?: boolean;
   } = $props();
+  const countryName = (code: string, fallback: string) =>
+    new Intl.DisplayNames(["nl"], { type: "region" }).of(code.toUpperCase()) ||
+    fallback ||
+    "";
+  const metadata = $derived(
+    discoveryMeta
+      ? `${station.tags.split(" ")[0] ? station.tags.split(" ")[0][0].toUpperCase() + station.tags.split(" ")[0].slice(1) : "Radio"} · ${station.codec || "MP3"}${station.bitrate ? ` ${station.bitrate}` : " 128"} kbps`
+      : `${station.tags ? `${station.tags.split(" ").slice(0, 2).join(" · ")} · ` : ""}${countryName(station.countrycode, station.country)}`,
+  );
 </script>
 
-<div class:playing class="row">
+<div class="row">
   <button class="main" {onclick}>
-    <StationLogo {station} size={42} /><span class="copy">
-      <b>{station.name}</b><small>
-        {station.place ?? station.country}{station.tags
-          ? ` · ${station.tags.split(" ").slice(0, 2).join(" ")}`
-          : ""}
-      </small>
-    </span>{#if playing}<span class="bars" aria-label="Speelt nu">
-        ▮ ▮ ▮
+    <StationLogo {station} size={36} />
+    <span class="copy">
+      <b class:active={playing}>{station.name}</b>
+      <small>{metadata}</small>
+    </span>
+    {#if playing}<span class="bars" aria-label="Speelt nu">
+        <svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true">
+          <rect x="0" y="6" width="3" height="8" rx="1" /><rect
+            x="6.5"
+            y="1"
+            width="3"
+            height="13"
+            rx="1"
+          /><rect x="13" y="4" width="3" height="10" rx="1" />
+        </svg>
       </span>{/if}
-  </button>{#if action}<button
+  </button>
+  {#if action}<button
       class="action"
+      class:favorited
       onclick={action}
       aria-label={`${station.name} ${favorited ? "uit Mijn zenders verwijderen" : "aan Mijn zenders toevoegen"}`}
       aria-pressed={favorited}
@@ -51,23 +71,11 @@
 </div>
 
 <style>
-  .row.playing {
-    box-shadow: inset 3px 0 var(--amber);
-  }
-  .bars {
-    position: absolute;
-    right: 10px;
-    top: 8px;
-    color: var(--amber);
-    font-size: 10px;
-    letter-spacing: 1px;
-  }
   .row {
-    position: relative;
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 62px;
+    min-height: 56px;
     border-bottom: 1px solid #1d2030;
   }
   .main {
@@ -95,7 +103,10 @@
   }
   .copy b {
     font-size: 15px;
-    font-weight: 600;
+    font-weight: 500;
+  }
+  .copy b.active {
+    color: #ffb347;
   }
   .copy small {
     font-size: 12px;
@@ -106,8 +117,27 @@
     height: 44px;
     border: 0;
     background: none;
-    color: var(--amber);
+    color: #9aa0b8;
     display: grid;
     place-items: center;
+  }
+  .action.favorited {
+    color: #ffb347;
+  }
+  .bars {
+    color: #ffb347;
+  }
+  .bars :global(rect) {
+    fill: currentColor;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .bars {
+      animation: equalize 700ms ease-in-out infinite alternate;
+    }
+    @keyframes equalize {
+      to {
+        transform: scaleY(0.65);
+      }
+    }
   }
 </style>

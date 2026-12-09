@@ -2,6 +2,7 @@
   import type { Station } from "../lib/types";
   import StationTile from "../components/StationTile.svelte";
   import StationRow from "../components/StationRow.svelte";
+  import Icon from "../components/Icon.svelte";
   let {
     stations,
     recent,
@@ -9,6 +10,9 @@
     onadd,
     onreorder,
     playingUrl,
+    favorites,
+    onaddfavorite,
+    onremovefavorite,
   }: {
     stations: Station[];
     recent: Station[];
@@ -16,6 +20,9 @@
     onadd: () => void;
     onreorder: () => void;
     playingUrl?: string;
+    favorites: Station[];
+    onaddfavorite: (station: Station) => void;
+    onremovefavorite: (id: string) => void;
   } = $props();
 </script>
 
@@ -24,7 +31,7 @@
     aria-label="Instellingen"
     onclick={onreorder}
   >
-    ⚙
+    <Icon name="settings" size={22} />
   </button>
 </header>
 <div class="head">
@@ -46,6 +53,11 @@
       {station}
       playing={station.url === playingUrl}
       onclick={() => onplay(station)}
+      action={() =>
+        favorites.some((item) => item.id === station.id)
+          ? onremovefavorite(station.id)
+          : onaddfavorite(station)}
+      favorited={favorites.some((item) => item.id === station.id)}
     />{/each}
 </div>
 
@@ -67,8 +79,10 @@
     color: var(--amber);
   }
   h2 {
-    font-size: 17px;
-    margin-top: 24px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #9aa0b8;
+    margin: 8px 0 0;
   }
   .grid {
     display: grid;
@@ -99,7 +113,7 @@
       gap: 0 24px;
     }
     .grid {
-      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      grid-template-columns: repeat(auto-fill, 108px);
       gap: 12px;
     }
   }

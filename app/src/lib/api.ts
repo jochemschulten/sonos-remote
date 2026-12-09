@@ -46,14 +46,14 @@ const makeStation = (
 });
 const mockStations = [
   makeStation("radio2", "NPO Radio 2", "#a8361f", "pop hits"),
-  makeStation("radio1", "NPO Radio 1", "#164c78", "news"),
-  makeStation("3fm", "NPO 3FM", "#d63867", "pop alternative"),
-  makeStation("classic", "NPO Klassiek", "#7654a8", "classical"),
-  makeStation("qmusic", "Qmusic", "#d74723", "pop hits"),
-  makeStation("sublime", "Sublime", "#24735b", "soul jazz"),
-  makeStation("538", "Radio 538", "#2369a5", "dance pop"),
+  makeStation("radio1", "NPO Radio 1", "#9b2f5c", "news"),
+  makeStation("3fm", "NPO 3FM", "#2f6f4a", "pop alternative"),
+  makeStation("classic", "NPO Klassiek", "#6b3fa0", "classical"),
+  makeStation("qmusic", "Qmusic", "#9b2f5c", "pop hits"),
+  makeStation("sublime", "Sublime", "#3c7f8c", "soul jazz"),
+  makeStation("538", "Radio 538", "#a33a2a", "dance pop"),
   {
-    ...makeStation("nas", "NAS-stream", "#55704e", "eigen stream"),
+    ...makeStation("nas", "NAS-stream", "#3c7f8c", "eigen stream"),
     isOwn: true,
   },
   ...Array.from({ length: 22 }, (_, i) =>
@@ -286,8 +286,13 @@ export const api = {
       () => {
         const found = mockStations.filter(
           (s) =>
-            !query ||
-            `${s.name} ${s.tags}`.toLowerCase().includes(query.toLowerCase()),
+            (!country ||
+              s.countrycode.toUpperCase() === country.toUpperCase()) &&
+            (!tag || s.tags.toLowerCase().includes(tag.toLowerCase())) &&
+            (!query ||
+              `${s.name} ${s.tags}`
+                .toLowerCase()
+                .includes(query.toLowerCase())),
         );
         return {
           stations: found.slice(offset, offset + limit),
@@ -298,7 +303,13 @@ export const api = {
   countries: () =>
     local(
       () => call<CatalogCountry[]>("countries"),
-      () => [{ code: "NL", name: "Nederland", stationCount: 1200 }],
+      () => [
+        { code: "NL", name: "Nederland", stationCount: 1200 },
+        { code: "BE", name: "België", stationCount: 500 },
+        { code: "DE", name: "Duitsland", stationCount: 2500 },
+        { code: "GB", name: "Verenigd Koninkrijk", stationCount: 1800 },
+        { code: "US", name: "Verenigde Staten", stationCount: 9000 },
+      ],
     ),
   tags: () =>
     local(

@@ -32,6 +32,7 @@
   let volumeInteracting = $state(false);
   let volumeTimer: number | undefined;
   let searchTimer: number | undefined;
+  let desktopSearch = $state<HTMLInputElement>();
   const selected = $derived(
     appState.speakers.find((speaker) => speaker.ip === appState.selectedIp) ??
       appState.speakers[0],
@@ -221,9 +222,11 @@
     });
     const resize = () => (mobile = isMobileWidth(window.innerWidth));
     window.addEventListener("resize", resize);
+    window.addEventListener("keydown", keyboardSearch);
     return () => {
       stop();
       window.removeEventListener("resize", resize);
+      window.removeEventListener("keydown", keyboardSearch);
       if (volumeTimer !== undefined) window.clearTimeout(volumeTimer);
       if (searchTimer !== undefined) window.clearTimeout(searchTimer);
     };
@@ -232,6 +235,12 @@
     query = value;
     if (searchTimer !== undefined) window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => void loadStations(value), 180);
+  }
+  function keyboardSearch(event: KeyboardEvent) {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      desktopSearch?.focus();
+    }
   }
 </script>
 
@@ -272,6 +281,17 @@
       />{/if}
     <div class="workspace">
       <main class="content">
+        {#if !mobile}<label class="desktop-search">
+            <Icon name="search" size={18} /><input
+              bind:this={desktopSearch}
+              value={query}
+              oninput={(event) => {
+                active = "discover";
+                queryChanged(event.currentTarget.value);
+              }}
+              placeholder="Zoek zender, genre of plaats"
+            /><kbd>⌘K</kbd>
+          </label>{/if}
         {#if playError}<p class="play-error" role="status">
             Stream start niet: {playError}
             <button onclick={() => current && play(current)}>Opnieuw</button>
@@ -286,6 +306,15 @@
               streamMessage = "";
             }}
             onreorder={() => (sheet = "order")}
+            favorites={appState.myStations}
+            onaddfavorite={async (station) => {
+              await api.addFavorite(station);
+              appState.myStations = await api.myStations();
+            }}
+            onremovefavorite={async (id) => {
+              await api.removeFavorite(id);
+              appState.myStations = await api.myStations();
+            }}
           />
         {:else if active === "discover"}<Ontdek
             stations={catalog}
@@ -383,6 +412,33 @@
     overflow: auto;
     padding: 20px 16px 180px;
   }
+  .desktop-search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 44px;
+    max-width: 560px;
+    margin-bottom: 18px;
+    padding: 0 12px 0 14px;
+    border-radius: 12px;
+    background: #171a27;
+    border: 1px solid #2a2e40;
+    color: #9aa0b8;
+  }
+  .desktop-search input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: #eef0f6;
+  }
+  .desktop-search kbd {
+    padding: 3px 6px;
+    border: 1px solid #343950;
+    border-radius: 5px;
+    font-size: 11px;
+  }
   .workspace footer {
     padding: 10px 24px 12px;
     background: #151826;
@@ -391,6 +447,13 @@
   .mobile-player {
     padding: 8px;
     background: var(--bg);
+  }
+  .mobile-player :global(.player) {
+    padding: 12px 12px 4px;
+    gap: 2px;
+    border: 1px solid #2c3146;
+    border-radius: 20px;
+    background: #1b1f2e;
   }
   .layout.mobile {
     display: flex;

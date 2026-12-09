@@ -15,6 +15,8 @@
   import BlokSheet from "../sheets/BlokSheet.svelte";
   import Kiezer from "../sheets/Kiezer.svelte";
   import { daysToRecurrence, scheduleSegmentAt } from "../lib/logic";
+  import Icon from "../components/Icon.svelte";
+  import { stationColor } from "../lib/logic";
   let tab = $state<"alarms" | "schedule">("alarms"),
     alarms = $state<Alarm[]>([]),
     schedule = $state<Schedule>({ enabled: true, blocks: [] }),
@@ -194,7 +196,7 @@
         )}<button
           aria-label={`${item.start} ${item.stationName}`}
           class:silent={!item.stationUrl}
-          style={`flex:${width}`}
+          style={`flex:${width};background:${item.stationUrl ? stationColor(item.stationName) : ""}`}
           onclick={() => {
             block = item;
             sheet = "block";
@@ -235,11 +237,13 @@
             tags: "",
           }}
           size={36}
-        />{:else}<span class="silentIcon" aria-label="Stilte">☾</span>{/if}<span
-        class="meta"
-      >
+        />{:else}<span class="silentIcon" aria-label="Stilte">
+          <Icon name="moon" size={17} />
+        </span>{/if}<span class="meta">
         <b>{item.stationName}</b><small>
-          {item.stationUrl ? `Volume ${item.volume}` : "Stilte"}
+          {item.stationUrl
+            ? `Volume ${item.volume}${item.stationName === "NAS-stream" ? " · eigen stream" : ""}`
+            : "Er start niets"}
         </small>
       </span><span class="chevron">›</span>
     </button>{/each}{/if}

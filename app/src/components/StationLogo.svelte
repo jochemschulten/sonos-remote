@@ -2,8 +2,8 @@
   import type { Station } from "../lib/types";
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { api } from "../lib/api";
-  import { stationInitials, tintColor } from "../lib/logic";
-  let { station, size = 42 }: { station: Station; size?: number } = $props();
+  import { stationColor, stationInitials } from "../lib/logic";
+  let { station, size = 36 }: { station: Station; size?: number } = $props();
   let logo = $state<{ path: string; color: string } | null>(null);
   $effect(() => {
     let alive = true;
@@ -15,12 +15,12 @@
       alive = false;
     };
   });
-  let color = $derived(station.favicon || "#7654a8");
+  let color = $derived(logo?.color || stationColor(station.name));
 </script>
 
 <span
   class="logo"
-  style={`width:${size}px;height:${size}px;--logo-color:${color};--logo-tint:${tintColor(color)}`}
+  style={`width:${size}px;height:${size}px;--logo-color:${color}`}
   aria-hidden="true"
 >
   {#if logo?.path}<img
@@ -34,10 +34,10 @@
     display: grid;
     place-items: center;
     flex: none;
-    border-radius: 11px;
-    background: var(--logo-tint);
+    border-radius: 10px;
+    background: var(--logo-color);
     color: #fff;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 700;
     overflow: hidden;
   }

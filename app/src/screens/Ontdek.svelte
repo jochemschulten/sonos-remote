@@ -24,7 +24,11 @@
   } = $props();
   let countries = $state<CatalogCountry[]>([]),
     tags = $state<CatalogTag[]>([]),
-    country = $state("NL"),
+    country = $state(
+      typeof localStorage === "undefined"
+        ? ""
+        : localStorage.getItem("sonoradio-country") || "",
+    ),
     tag = $state(""),
     sort = $state("clickcount"),
     offset = $state(0),
@@ -33,7 +37,19 @@
     catalogReady = $state(false),
     timer = 0;
   $effect(() => {
-    api.countries().then((v) => (countries = v));
+    api.countries().then(
+      (v) =>
+        (countries = v
+          .map((item) => ({ ...item, code: item.code.toUpperCase() }))
+          .filter((item) => item.code)
+          .map((item) => ({
+            ...item,
+            name:
+              new Intl.DisplayNames(["nl"], { type: "region" }).of(item.code) ||
+              item.name,
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name, "nl"))),
+    );
     api.tags().then((v) => (tags = v));
     api.catalogStatus().then((v) => (catalogReady = v.ready));
   });
@@ -67,6 +83,11 @@
       loading = false;
     }
   }
+  function chooseCountry(value: string) {
+    country = value;
+    localStorage.setItem("sonoradio-country", value);
+    void search();
+  }
   function debounce() {
     clearTimeout(timer);
     timer = window.setTimeout(() => void search(), 150);
@@ -95,30 +116,51 @@
   />
 </label>
 <div class="filters">
-  <select aria-label="Land" bind:value={country} onchange={() => void search()}>
-    {#each countries as item (item.code)}<option value={item.code}>
-        {item.name}
-      </option>{/each}
-  </select><select
-    aria-label="Genre"
-    bind:value={tag}
-    onchange={() => void search()}
-  >
-    <option value="">Alle genres</option>{#each tags as item (item.name)}<option
-        value={item.name}
-      >
-        {item.name}
-      </option>{/each}
-  </select><select
-    aria-label="Sortering"
-    bind:value={sort}
-    onchange={() => void search()}
-  >
-    <option value="clickcount">Populair</option><option value="name">
-      Naam
-    </option><option value="votes">Stemmen</option>
-  </select>
+  <label class="pill">
+    {country
+      ? countries.find((item) => item.code === country)?.name || "Land"
+      : "Alle landen"} ⌄<select
+      aria-label="Land"
+      value={country}
+      onchange={(e) => chooseCountry(e.currentTarget.value)}
+    >
+      <option value="">
+        Alle landen
+      </option>{#each countries as item (item.code)}<option value={item.code}>
+          {item.name}
+        </option>{/each}
+    </select>
+  </label>
+  <label class="pill">
+    {tag || "Alle genres"} ⌄<select
+      aria-label="Genre"
+      bind:value={tag}
+      onchange={() => void search()}
+    >
+      <option value="">
+        Alle genres
+      </option>{#each tags as item (item.name)}<option value={item.name}>
+          {item.name}
+        </option>{/each}
+    </select>
+  </label>
+  <label class="pill">
+    {sort === "clickcount" ? "Populair" : sort === "name" ? "Naam" : "Stemmen"} ⌄<select
+      aria-label="Sortering"
+      bind:value={sort}
+      onchange={() => void search()}
+    >
+      <option value="clickcount">Populair</option><option value="name">
+        Naam
+      </option><option value="votes">Stemmen</option>
+    </select>
+  </label>
 </div>
+<h2 class="results-title">
+  {country
+    ? `Populair in ${countries.find((item) => item.code === country)?.name || "dit land"}`
+    : "Populair wereldwijd"}
+</h2>
 {#if !catalogReady}<p class="notice">
     Catalogus wordt geladen · zoeken werkt alvast
   </p>{/if}
@@ -126,6 +168,7 @@
   {#each stations as station (station.id)}<StationRow
       {station}
       playing={station.url === playingUrl}
+      discoveryMeta={true}
       favorited={favorites.some((s) => s.id === station.id)}
       onclick={() => onplay(station)}
       action={() => {
@@ -168,11 +211,28 @@
     margin: 12px 0;
   }
   .filters select {
-    min-height: 44px;
-    padding: 0 14px;
-    background: var(--surface);
-    border: 1px solid var(--border);
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+  }
+  .pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 13px;
+    border: 1px solid #2a2e40;
     border-radius: 999px;
+    background: #171a27;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .results-title {
+    margin: 18px 0 4px;
+    font-size: 13px;
+    color: #9aa0b8;
+    font-weight: 600;
   }
   .notice {
     color: var(--muted);
