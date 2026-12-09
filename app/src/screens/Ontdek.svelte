@@ -27,6 +27,31 @@
   } = $props();
   let openFilter = $state("");
   let filterQuery = $state("");
+  function toggleFilter(name: string) {
+    openFilter = openFilter === name ? "" : name;
+    filterQuery = "";
+  }
+  /** Focus an element when it appears, e.g. the search field of an opened filter menu. */
+  function focusOnMount(node: HTMLElement, enabled = true) {
+    if (enabled) queueMicrotask(() => node.focus());
+  }
+  /** Arrow keys move through the menu; Enter in the search field picks the first match. */
+  function menuKeys(event: KeyboardEvent) {
+    const menu = event.currentTarget as HTMLElement;
+    const options = [...menu.querySelectorAll<HTMLButtonElement>("button")];
+    const index = options.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const next =
+        index < 0 ? (step > 0 ? 0 : options.length - 1) : index + step;
+      options[Math.max(0, Math.min(options.length - 1, next))]?.focus();
+    } else if (event.key === "Enter" && index < 0 && filterQuery) {
+      event.preventDefault();
+      // Eerste treffer na de optie "Alle ...".
+      (options[1] ?? options[0])?.click();
+    }
+  }
   let countries = $state<CatalogCountry[]>([]),
     tags = $state<CatalogTag[]>([]),
     country = $state(
@@ -118,49 +143,23 @@
     placeholder="Zoek zender, genre of plaats"
   />
 </label>
-<div class="filters">
-  <button
-    class="pill"
-    class:chosen={!!country}
-    onclick={() => {
-      openFilter = openFilter === "country" ? "" : "country";
-      filterQuery = "";
-    }}
-  >
-    {country
-      ? countries.find((item) => item.code === country)?.name || "Land"
-      : "Alle landen"}<Icon name="chevron" size={14} />
-  </button>
-  <button
-    class="pill"
-    class:chosen={!!tag}
-    onclick={() => {
-      openFilter = openFilter === "tag" ? "" : "tag";
-      filterQuery = "";
-    }}
-  >
-    {tag || "Alle genres"}<Icon name="chevron" size={14} />
-  </button>
-  <button
-    class="pill"
-    onclick={() => {
-      openFilter = openFilter === "sort" ? "" : "sort";
-      filterQuery = "";
-    }}
-  >
-    {sort === "clickcount"
-      ? "Populair"
-      : sort === "name"
-        ? "A-Z"
-        : "Meest gestemd"}<Icon name="chevron" size={14} />
-  </button>
-</div>
-{#if openFilter}<div class="filter-menu">
+<svelte:window
+  onkeydown={(event) => {
+    if (event.key === "Escape" && openFilter) openFilter = "";
+  }}
+  onpointerdown={(event) => {
+    if (openFilter && !(event.target as Element).closest(".pill-wrap"))
+      openFilter = "";
+  }}
+/>
+{#snippet menu()}
+  <div class="filter-menu" role="listbox" tabindex="-1" onkeydown={menuKeys}>
     {#if openFilter !== "sort"}<input
         class="filter-search"
         type="search"
         bind:value={filterQuery}
         placeholder="Zoeken…"
+        use:focusOnMount
       />{/if}
     {#if openFilter === "country"}
       <button
@@ -204,6 +203,7 @@
         </button>{/each}
     {:else}
       {#each [{ value: "clickcount", label: "Populair" }, { value: "votes", label: "Meest gestemd" }, { value: "name", label: "A-Z" }] as item}<button
+          use:focusOnMount={sort === item.value}
           onclick={() => {
             sort = item.value;
             void search();
@@ -213,7 +213,48 @@
           {item.label}{#if sort === item.value}<span>✓</span>{/if}
         </button>{/each}
     {/if}
-  </div>{/if}
+  </div>
+{/snippet}
+<div class="filters">
+  <div class="pill-wrap">
+    <button
+      class="pill"
+      class:chosen={!!country}
+      aria-expanded={openFilter === "country"}
+      onclick={() => toggleFilter("country")}
+    >
+      {country
+        ? countries.find((item) => item.code === country)?.name || "Land"
+        : "Alle landen"}<Icon name="chevron" size={14} />
+    </button>
+    {#if openFilter === "country"}{@render menu()}{/if}
+  </div>
+  <div class="pill-wrap">
+    <button
+      class="pill"
+      class:chosen={!!tag}
+      aria-expanded={openFilter === "tag"}
+      onclick={() => toggleFilter("tag")}
+    >
+      {tag || "Alle genres"}<Icon name="chevron" size={14} />
+    </button>
+    {#if openFilter === "tag"}{@render menu()}{/if}
+  </div>
+  <div class="pill-wrap">
+    <button
+      class="pill"
+      aria-expanded={openFilter === "sort"}
+      onclick={() => toggleFilter("sort")}
+    >
+      {sort === "clickcount"
+        ? "Populair"
+        : sort === "name"
+          ? "A-Z"
+          : "Meest gestemd"}<Icon name="chevron" size={14} />
+    </button>
+    {#if openFilter === "sort"}{@render menu()}{/if}
+  </div>
+</div>
 <h2 class="results-title">
   {country
     ? `Populair in ${countries.find((item) => item.code === country)?.name || "dit land"}`
@@ -265,8 +306,8 @@
   }
   .filters {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
-    overflow: auto;
     margin: 12px 0;
   }
   .filters .pill {
@@ -282,11 +323,8 @@
     color: #ffc978;
   }
   .filter-menu {
-    position: relative;
     z-index: 4;
-    max-height: 310px;
     overflow: auto;
-    margin-top: -6px;
     padding: 8px;
     background: var(--panel);
     border: 1px solid var(--border);
@@ -350,6 +388,7 @@
       display: none;
     }
   }
+  /* Menu zweeft onder de pill en duwt de lijst niet omlaag. Smal scherm: over de volle breedte van de filterrij. */
   .filters {
     position: relative;
   }
@@ -357,10 +396,24 @@
     position: absolute;
     top: calc(100% + 6px);
     left: 0;
-    width: 300px;
-    max-height: 360px;
+    right: 0;
+    max-height: min(360px, 60vh);
     box-sizing: border-box;
     margin: 0;
+  }
+  @media (min-width: 900px) {
+    .pill-wrap {
+      position: relative;
+    }
+    .filter-menu {
+      right: auto;
+      width: 300px;
+    }
+    .pill-wrap:last-child .filter-menu {
+      left: auto;
+      right: 0;
+      width: 200px;
+    }
   }
   .results {
     overflow: visible;
