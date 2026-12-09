@@ -35,7 +35,7 @@ Alle object keys zijn `camelCase`. Fouten worden als Tauri-command errors terugg
 | `cleanup_schedule` | `ip,roomUuid` | `void` (verwijdert gekoppelde schemawekkers en lokale opslag) |
 | `logo` | `url` | `{path,color}` of `null` |
 
-`catalog_status` geeft `{ready,count,updatedAt?}` terug. `catalog_refresh` zendt `catalog-updated` met `{phase,count?}` uit. `Station` bevat optioneel `place`, `votes`, `clickcount` en `isOwn`. `check_stream` retourneert `StreamInfo` met `url`, `contentType`, optioneel `bitrate` en `codec`.
+`catalog_status` geeft `{ready,count,updatedAt?}` terug. `catalog_refresh` haalt stations en de volledige landenlijst op en zendt `catalog-updated` met `{phase,count?}` uit. `countries` geeft de gecachete Radio-Browser-landenlijst terug, met lokale landafleiding als terugval. `Station` bevat optioneel `place`, `homepage`, `votes`, `clickcount` en `isOwn`. `check_stream` retourneert `StreamInfo` met `url`, `contentType`, optioneel `bitrate` en `codec`.
 
 Types and typed invoke wrappers live in `src/lib/types.ts` and `src/lib/api.ts`.
 

@@ -73,6 +73,7 @@ pub struct Station {
     pub codec: Option<String>,
     pub bitrate: Option<u32>,
     pub place: Option<String>,
+    pub homepage: Option<String>,
     pub votes: Option<u32>,
     pub clickcount: Option<u32>,
     pub is_own: Option<bool>,
@@ -142,6 +143,10 @@ fn map_station(raw: &Value) -> Option<Station> {
         codec: (!codec.is_empty()).then_some(codec),
         bitrate: raw["bitrate"].as_u64().map(|n| n as u32),
         place: raw["state"].as_str().map(str::to_owned),
+        homepage: raw["homepage"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned),
         votes: raw["votes"].as_u64().map(|n| n as u32),
         clickcount: raw["clickcount"].as_u64().map(|n| n as u32),
         is_own: None,
@@ -196,6 +201,68 @@ pub async fn download() -> Result<Vec<Station>, String> {
     Err("Radio-browser spiegels reageerden op de probe maar de catalogusdownload mislukte".into())
 }
 
+/// Download the complete radio-browser country list from the active mirror set.
+pub async fn download_countries() -> Result<Vec<Value>, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .gzip(true)
+        .build()
+        .map_err(|error| error.to_string())?;
+    let preferred = active_mirror();
+    let mirrors = preferred.into_iter().chain(
+        MIRRORS
+            .into_iter()
+            .filter(|mirror| Some(*mirror) != preferred),
+    );
+    let mut last_error = None;
+    for mirror in mirrors {
+        let response = client
+            .get(format!("{mirror}/json/countries?hidebroken=true"))
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status);
+        match response {
+            Ok(response) => match response.json::<Vec<Value>>().await {
+                Ok(countries) => {
+                    let mut countries = countries
+                        .into_iter()
+                        .filter_map(|mut country| {
+                            let code = country["iso_3166_1"]
+                                .as_str()
+                                .or_else(|| country["countrycode"].as_str())
+                                .unwrap_or_default()
+                                .trim()
+                                .to_ascii_uppercase();
+                            let name = country["name"]
+                                .as_str()
+                                .or_else(|| country["country"].as_str())
+                                .unwrap_or_default()
+                                .trim()
+                                .to_owned();
+                            if code.is_empty() || name.is_empty() {
+                                return None;
+                            }
+                            country["code"] = Value::String(code);
+                            country["name"] = Value::String(name);
+                            country["stationCount"] = country["stationcount"].clone();
+                            Some(country)
+                        })
+                        .collect::<Vec<_>>();
+                    countries
+                        .sort_by(|left, right| left["code"].as_str().cmp(&right["code"].as_str()));
+                    return Ok(countries);
+                }
+                Err(error) => last_error = Some(error.to_string()),
+            },
+            Err(error) => last_error = Some(error.to_string()),
+        }
+    }
+    Err(format!(
+        "Landenlijst ophalen mislukt: {}",
+        last_error.unwrap_or_else(|| "geen mirror beschikbaar".to_owned())
+    ))
+}
+
 /// Replace the catalogue atomically, including metadata used for freshness checks.
 pub fn replace(connection: &Connection, stations: &[Station], now: i64) -> rusqlite::Result<()> {
     let transaction = connection.unchecked_transaction()?;
@@ -235,6 +302,7 @@ fn row_station(row: &rusqlite::Row<'_>) -> rusqlite::Result<Station> {
         codec: row.get(7)?,
         bitrate: row.get(8)?,
         place: row.get(9)?,
+        homepage: None,
         votes: Some(row.get(10)?),
         clickcount: Some(row.get(11)?),
         is_own: None,
@@ -295,6 +363,26 @@ pub async fn search_with_fallback(options: SearchOptions) -> Result<SearchResult
     })
     .map_err(|error| error.to_string())?;
     if count > 0 {
+        if options.country.is_some() {
+            let mut local_options = options.clone();
+            local_options.offset = 0;
+            local_options.limit = 200;
+            let local = search(&local_options)?;
+            let end = options.offset.saturating_add(options.limit.clamp(1, 200));
+            if local.len() < end {
+                let mut live_options = options.clone();
+                live_options.offset = 0;
+                live_options.limit = end.saturating_add(1).min(200);
+                let live = live_search(&live_options).await?;
+                return Ok(country_page(local, live, options.offset, options.limit));
+            }
+            return Ok(country_page(
+                local,
+                Vec::new(),
+                options.offset,
+                options.limit,
+            ));
+        }
         let local = search(&options)?;
         if options.query.trim().is_empty() {
             return Ok(SearchResult {
@@ -337,6 +425,30 @@ pub async fn search_with_fallback(options: SearchOptions) -> Result<SearchResult
         stations: stations[start..end].to_vec(),
         more,
     })
+}
+
+fn country_page(
+    local: Vec<Station>,
+    live: Vec<Station>,
+    offset: usize,
+    limit: usize,
+) -> SearchResult {
+    let page_size = limit.clamp(1, 200);
+    let merged = merge_search(
+        local,
+        live,
+        offset.saturating_add(page_size).saturating_add(1),
+    );
+    let end = offset.saturating_add(page_size).min(merged.stations.len());
+    SearchResult {
+        more: end < merged.stations.len() || merged.more,
+        stations: merged
+            .stations
+            .into_iter()
+            .skip(offset)
+            .take(page_size)
+            .collect(),
+    }
 }
 
 fn merge_search(local: Vec<Station>, live: Vec<Station>, limit: usize) -> SearchResult {
@@ -470,6 +582,33 @@ mod tests {
             vec!["local", "live"]
         );
         assert!(!result.more);
+    }
+
+    #[test]
+    fn country_pages_fill_short_local_results_with_deduplicated_live_results() {
+        let station = |id: &str, url: &str| Station {
+            id: id.into(),
+            url: url.into(),
+            ..Default::default()
+        };
+        let page = country_page(
+            vec![station("local", "local-url")],
+            vec![
+                station("local", "local-url"),
+                station("live-1", "live-url-1"),
+                station("live-2", "live-url-2"),
+            ],
+            1,
+            1,
+        );
+        assert_eq!(
+            page.stations
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            ["live-1"]
+        );
+        assert!(page.more);
     }
 
     #[test]

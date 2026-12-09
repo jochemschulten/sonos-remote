@@ -98,6 +98,7 @@ async fn catalog_refresh(app: tauri::AppHandle) -> Result<(), String> {
     )
     .map_err(|error| error.to_string())?;
     let stations = catalog::download().await?;
+    let countries = catalog::download_countries().await?;
     app.emit(
         "catalog-updated",
         serde_json::json!({"phase":"saving","count":stations.len()}),
@@ -108,7 +109,14 @@ async fn catalog_refresh(app: tauri::AppHandle) -> Result<(), String> {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs() as i64;
-    db::with(|connection| catalog::replace(connection, &stations, now))
+    db::with(|connection| {
+        catalog::replace(connection, &stations, now)?;
+        connection.execute(
+            "INSERT INTO kv(key,value) VALUES('catalog_countries',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            [serde_json::to_string(&countries).map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?],
+        )?;
+        Ok(())
+    })
         .map_err(|error| error.to_string())?;
     app.emit(
         "catalog-updated",
@@ -139,8 +147,13 @@ async fn search(
 #[tauri::command]
 fn countries() -> Result<Vec<serde_json::Value>, String> {
     db::with(|connection| {
+        let cached: Option<String> = connection.query_row("SELECT value FROM kv WHERE key='catalog_countries'", [], |row| row.get(0)).optional()?;
+        if let Some(cached) = cached {
+            let countries: Vec<serde_json::Value> = serde_json::from_str(&cached).map_err(|error| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error)))?;
+            return Ok(countries);
+        }
         let mut statement = connection.prepare("SELECT countrycode,country,count(*) FROM stations WHERE countrycode<>'' GROUP BY countrycode,country ORDER BY count(*) DESC,country")?;
-        let rows = statement.query_map([], |row| Ok(serde_json::json!({"code":row.get::<_,String>(0)?,"name":row.get::<_,String>(1)?,"stationCount":row.get::<_,i64>(2)?})))?;
+        let rows = statement.query_map([], |row| Ok(serde_json::json!({"code":row.get::<_,String>(0)?.to_uppercase(),"name":row.get::<_,String>(1)?,"stationCount":row.get::<_,i64>(2)?})))?;
         rows.collect()
     }).map_err(|error| error.to_string())
 }
