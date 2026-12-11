@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-11
+
+### Completed
+- Rust-app (`app/`) lokaal gebouwd: Mac-release naar /Applications/SonoRadio.app, Android debug-APK (arm64) in `builds/SonoRadio-rust-debug.apk`. reqwest op rustls gezet: native-tls/OpenSSL bouwt niet voor Android.
+- Mac-app vond geen Sonos: macOS blokkeerde lokaal netwerk voor de ad-hoc ondertekende app. Nu `Info.plist` met `NSLocalNetworkUsageDescription` en ondertekend met het Apple Development-certificaat. Bundle had geen icoon: icon-lijst in `tauri.conf.json`, Mac-icoon met marge in `icons/macos/`, Android-iconen amber op donker (bron `app/app-icon.json`).
+
 ## 2026-08-21
 
 ### Completed
