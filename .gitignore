@@ -1,7 +1,7 @@
 node_modules
 dist
-ios
-android
+/ios
+/android
 .DS_Store
 *.log
 .env
